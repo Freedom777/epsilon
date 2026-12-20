@@ -19,6 +19,7 @@ class Asset extends Model
         'status',
         'description',
         'raw_response',
+        'raw_response_new',
     ];
 
     protected $casts = [

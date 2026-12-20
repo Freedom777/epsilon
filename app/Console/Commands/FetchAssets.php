@@ -12,7 +12,8 @@ class FetchAssets extends BaseFetchCommand
                             {--chat=       : Username или числовой ID чата}
                             {--delay-min=1 : Минимальная задержка в секундах}
                             {--delay-max=2 : Максимальная задержка в секундах}
-                            {--skip-done   : Пропускать уже успешно обработанные (status=ok)}';
+                            {--skip-done   : Пропускать уже успешно обработанные (status=ok)}
+                            {--new-response : Только получить новый response и записать в базу}';
 
     protected $description = 'Последовательно вызывает /getasset N в Telegram-чате и сохраняет ответы в БД';
 
