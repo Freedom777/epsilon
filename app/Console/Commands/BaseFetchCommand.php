@@ -118,21 +118,15 @@ abstract class BaseFetchCommand extends Command
                         $model::where('id', $n)->update(['status' => MainStatusEnum::ERROR]);
                         $this->newLine();
                         $this->warn('ID ' . $n . ': нет ответа за ' . self::RESPONSE_TIMEOUT . ' сек');
-                    } elseif (trim($response) === '' || $response === $this->notFoundText()) {
-                        $model::where('id', $n)->update(['status' => MainStatusEnum::EMPTY]);
                     } else {
-                        if ($opts['newResponse']) {
-                            $model::where('id', $n)->update([
-                                'raw_response_new' => $response,
-                                'status'       => MainStatusEnum::OK,
-                            ]);
+                        $response = trim($response);
+                        if (in_array($response, ['', $this->notFoundText()])) {
+                            $model::where('id', $n)->update(['status' => MainStatusEnum::EMPTY]);
                         } else {
-                            $parsed = $this->parseResponse($response);
-
                             $model::where('id', $n)->update([
                                 'raw_response_new' => $response,
-                                'status'       => MainStatusEnum::OK,
-                                ...$parsed,
+                                'status'           => MainStatusEnum::OK,
+                                ...($opts['newResponse'] ? [] : $this->parseResponse($response)),
                             ]);
                         }
                     }
