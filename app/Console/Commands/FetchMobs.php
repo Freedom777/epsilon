@@ -12,7 +12,8 @@ class FetchMobs extends BaseFetchCommand
                             {--chat=       : Username или числовой ID чата}
                             {--delay-min=1 : Минимальная задержка в секундах}
                             {--delay-max=2 : Максимальная задержка в секундах}
-                            {--skip-done   : Пропускать уже успешно обработанные}';
+                            {--skip-done   : Пропускать уже успешно обработанные}
+                            {--new-response : Только получить новый response и записать в базу}';
 
     protected $description = 'Последовательно вызывает /getmob N в Telegram-чате и сохраняет ответы в БД';
 
