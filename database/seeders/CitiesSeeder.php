@@ -25,14 +25,13 @@ class CitiesSeeder extends BaseSeeder
                 continue;
             }
 
-            City::create([
-                'id' => $id,
+            City::updateOrCreate(['id' => $id], [
                 'title' => $title,
                 'normalized_title' => $normalized_title,
             ]);
             $imported++;
         }
 
-        $this->command->info("  Добавлено: {$imported}");
+        $this->command->info("  Добавлено или обновлено: {$imported}");
     }
 }

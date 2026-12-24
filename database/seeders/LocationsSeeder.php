@@ -27,8 +27,7 @@ class LocationsSeeder extends BaseSeeder
                 continue;
             }
 
-            Location::create([
-                'id' => $id,
+            Location::updateOrCreate(['id' => $id], [
                 'city_id' => $city_id,
                 'npc_id' => $npc_id,
                 'title' => $title,
@@ -37,6 +36,6 @@ class LocationsSeeder extends BaseSeeder
             $imported++;
         }
 
-        $this->command->info("  Добавлено: {$imported}");
+        $this->command->info("  Добавлено или обновлено: {$imported}");
     }
 }

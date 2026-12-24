@@ -23,8 +23,7 @@ class NpcsSeeder extends BaseSeeder
             $description        = trim($row['description']);
 
             if ($id) {
-                Npc::create([
-                    'id'                => $id,
+                Npc::updateOrCreate(['id' => $id], [
                     'city_id'           => $cityId,
                     'title'             => $title,
                     'normalized_title'  => $normalizedTitle,
@@ -34,6 +33,6 @@ class NpcsSeeder extends BaseSeeder
             }
         }
 
-        $this->command->info("  Добавлено: {$imported}");
+        $this->command->info("  Добавлено или обновлено: {$imported}");
     }
 }
