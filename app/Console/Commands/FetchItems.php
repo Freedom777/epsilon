@@ -2,30 +2,13 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\ItemTypeEnum;
 use App\Models\Item;
+use Illuminate\Database\Eloquent\Model;
 
 class FetchItems extends BaseFetchCommand
 {
-    protected $signature = 'items:fetch
-                            {--from=1       : ID с которого начинать}
-                            {--to=100       : ID по который брать включительно}
-                            {--chat=        : Username или числовой ID чата}
-                            {--delay-min=1  : Минимальная задержка в секундах}
-                            {--delay-max=2  : Максимальная задержка в секундах}
-                            {--skip-done    : Пропускать уже успешно обработанные}
-                            {--new-response : Только получить новый response и записать в базу}';
-
-    protected $description = 'Последовательно вызывает /getequip N в Telegram-чате и сохраняет ответы в БД';
-
-    /** Мап для точной идентификации полей по тексту перед двоеточием */
-    private const FIELD_MAP = [
-        'Тип предмета' => 'type',
-        'Тип инструмента' => 'subtype',
-        'Редкость' => 'rarity',
-        'Максимальная прочность' => 'durability_max',
-        'Цена продажи' => 'price',
-    ];
-
+    protected function commandName(): string { return 'items:fetch'; }
     protected function modelClass(): string { return Item::class; }
     protected function botCommand(): string { return '/getequip'; }
     protected function notFoundText(): string { return '❗️ Экипировка не найдена'; }
@@ -35,6 +18,25 @@ class FetchItems extends BaseFetchCommand
         return $this->handleFetch();
     }
 
+    protected function beforeSave(Model $row, array $data): array
+    {
+        return $this->withResourceNormalizedTitle($row, $data);
+    }
+
+    /**
+     * 📋 Страница экипировки
+     *
+     * 🔪 Название [I] :
+     * Описание
+     * ❇️ Тип предмета: 🔪 Оружие
+     * 🔪 Тип оружия: Одноручный меч        (подтип; «Тип инструмента» и т.п. — так же)
+     * ☢️ Грейд: [I]
+     * 💎 Редкость: Обычная
+     * Бонусы предмета: ...
+     * ⚙️ Максимальная прочность: 25
+     * 📌 Персональный предмет
+     * 💰 Цена продажи: 1
+     */
     protected function parseResponse(string $text): array
     {
         $data = [
@@ -47,88 +49,117 @@ class FetchItems extends BaseFetchCommand
             'extra'          => null,
             'durability_max' => null,
             'is_personal'    => false,
+            'is_event'       => false,
             'price'          => null,
         ];
 
         $lines = array_values(array_filter(
-            explode("\n", trim($text)),
-            fn(string $line) => trim($line) !== ''
+            explode("\n", str_replace(["\r\n", "\r"], "\n", trim($text))),
+            fn (string $line) => trim($line) !== ''
         ));
 
         // Первую строку (📋 Страница экипировки) пропускаем
-        array_shift($lines);
+        if ($lines !== [] && str_starts_with(trim($lines[0]), '📋')) {
+            array_shift($lines);
+        }
 
-        if (empty($lines)) {
+        if ($lines === []) {
             return $data;
         }
 
-        // Вторая строка — title, убираем финальный " :"
-        $data['title'] = preg_replace('/\s*:\s*$/', '', trim(array_shift($lines)));
+        // Название, без финального " :"
+        $title = preg_replace('/\s*:\s*$/u', '', trim(array_shift($lines)));
+        if ($title === '') {
+            return $data;
+        }
+        $data['title']    = $title;
+        $data['is_event'] = (bool) preg_match('/\[Ивент]/iu', $title);
 
-        $descLines  = [];
-        $extraLines = [];
-        $parsingDesc = true;
+        // Грейд на случай, если отдельной строки «Грейд:» нет
+        if (preg_match('/\[(I{1,3}\+?|IV\+?)]/u', $title, $m)) {
+            $data['grade'] = $m[1];
+        }
+
+        $description = [];
+        $extra       = [];
+        $inDescription = true;
 
         foreach ($lines as $line) {
             $line = trim($line);
 
-            if ($parsingDesc && !$this->isKnownFieldLine($line)) {
-                $descLines[] = $line;
+            if ($inDescription && !$this->isFieldLine($line)) {
+                $description[] = $line;
                 continue;
             }
+            $inDescription = false;
 
-            $parsingDesc = false;
-
-            $matched = false;
-
-            // Проверяем текстовые идентификаторы полей (более надёжно, чем эмодзи)
-            foreach (self::FIELD_MAP as $fieldLabel => $field) {
-                if (strpos($line, $fieldLabel) !== false && strpos($line, ':') !== false) {
-                    $value = trim(substr($line, strpos($line, ':') + 1));
-                    // Пропускаем пустые значения и очевидные ошибки парсинга
-                    if ($value !== '' && !str_contains($value, '(') && !str_contains($value, 'материал')) {
-                        $data[$field] = match($field) {
-                            'durability_max', 'price' => (int) $value,
-                            default                   => $value,
-                        };
-                        $matched = true;
-                    }
-                    break;
-                }
-            }
-
-            if (!$matched) {
-                if (str_starts_with($line, '☢️') && preg_match('/\[(.+?)]/', $line, $m)) {
+            if (preg_match('/Тип предмета:\s*(.+)$/u', $line, $m)) {
+                $data['type'] = $this->cleanType($m[1]);
+            } elseif (preg_match('/^[^\p{L}\p{N}]*Тип\s+(?!предмета)[^:]{1,30}:\s*(.+)$/u', $line, $m)) {
+                $data['subtype'] = $this->cleanValue($m[1]);
+            } elseif (str_contains($line, 'Грейд:')) {
+                if (preg_match('/\[(.+?)]/u', $line, $m)) {
                     $data['grade'] = $m[1];
-                } elseif (str_starts_with($line, '📌')) {
-                    $data['is_personal'] = true;
-                } else {
-                    $extraLines[] = $line;
                 }
+            } elseif (str_contains($line, 'Редкость:')) {
+                $data['rarity'] = $this->cleanValue(substr($line, strpos($line, ':') + 1));
+            } elseif (str_contains($line, 'Максимальная прочность:')) {
+                $data['durability_max'] = (int) preg_replace('/\D/', '', substr($line, strpos($line, ':') + 1));
+            } elseif (str_contains($line, 'Цена продажи:')) {
+                $data['price'] = (int) preg_replace('/\D/', '', substr($line, strpos($line, ':') + 1));
+            } elseif (str_starts_with($line, '📌')) {
+                $data['is_personal'] = true;
+            } else {
+                $extra[] = $line;
             }
         }
 
-        if (!empty($descLines)) {
-            $data['description'] = implode("\n", $descLines);
-        }
-
-        if (!empty($extraLines)) {
-            $data['extra'] = implode("\n", $extraLines);
-        }
+        $data['description'] = $description !== [] ? implode("\n", $description) : null;
+        $data['extra']       = $extra !== [] ? implode("\n", $extra) : null;
 
         return $data;
     }
 
-    private function isKnownFieldLine(string $line): bool
+    private function isFieldLine(string $line): bool
     {
-        $knownPrefixes = [...array_values(self::FIELD_MAP), '☢️', '📌', 'Бонусы', 'Требования', '·', 'Грейд'];
+        if (preg_match('/^[^\p{L}\p{N}]*Тип\s+[^:]{1,30}:/u', $line)) {
+            return true;
+        }
 
-        foreach ($knownPrefixes as $prefix) {
-            if (strpos($line, $prefix) !== false) {
+        foreach (['Грейд:', 'Редкость:', 'Максимальная прочность:', 'Цена продажи:', 'Бонусы', 'Требования', '☢️', '📌', '·'] as $marker) {
+            if (str_contains($line, $marker)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /** "🥾 Сапоги" -> "сапоги" */
+    private function cleanValue(string $value): string
+    {
+        $value = preg_replace('/[^\p{L}\p{N}\s\-]/u', '', $value);
+
+        return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $value)));
+    }
+
+    /** "🌂⚒ Ремесленный аксессуар" -> "аксессуар" (значения enum ItemTypeEnum) */
+    private function cleanType(string $raw): string
+    {
+        $value = $this->cleanValue($raw);
+
+        foreach (ItemTypeEnum::cases() as $case) {
+            if ($value === $case->value) {
+                return $value;
+            }
+        }
+
+        foreach (ItemTypeEnum::cases() as $case) {
+            if (str_ends_with($value, ' ' . $case->value)) {
+                return $case->value;
+            }
+        }
+
+        return $value;
     }
 }

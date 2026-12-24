@@ -34,6 +34,7 @@ class DatabaseSeeder extends Seeder
 
         $this->call([
             CitiesSeeder::class,        // города
+            NpcsSeeder::class,          // жители (до локаций: locations.npc_id -> npcs)
             LocationsSeeder::class,     // локации
             AssetsSeeder::class,
             ItemsSeeder::class,
@@ -41,7 +42,6 @@ class DatabaseSeeder extends Seeder
             TgUsersSeeder::class,       // 706 пользователей
             // InitialPricesSeeder::class, // базовая линия цен для детектора аномалий
             LinkTablesSeeder::class,    // таблицы связей (дроп предметов и ресурсов с мобов)
-            NpcsSeeder::class,  // Жители
             CraftRecipesSeeder::class, // Рецепты
         ]);
     }

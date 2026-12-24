@@ -15,7 +15,7 @@ class Mob extends Model
     protected $fillable = [
         'id', 'location_id', 'title', 'level',
         'exp', 'gold', 'status',
-        'raw_response', 'raw_response_new'
+        'raw_response',
     ];
 
     protected $casts = [

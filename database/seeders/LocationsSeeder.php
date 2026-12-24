@@ -19,6 +19,7 @@ class LocationsSeeder extends BaseSeeder
         foreach ($rows as $row) {
             $id                 = (int) trim($row['id']);
             $city_id            = (int) trim($row['city_id']) ?: null;
+            $npc_id             = (int) trim($row['npc_id']) ?: null;
             $title              = trim($row['title']) ?: null;
             $normalized_title   = trim($row['normalized_title']) ?: null;
 
@@ -29,6 +30,7 @@ class LocationsSeeder extends BaseSeeder
             Location::create([
                 'id' => $id,
                 'city_id' => $city_id,
+                'npc_id' => $npc_id,
                 'title' => $title,
                 'normalized_title' => $normalized_title,
             ]);

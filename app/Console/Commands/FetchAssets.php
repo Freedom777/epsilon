@@ -3,43 +3,100 @@
 namespace App\Console\Commands;
 
 use App\Models\Asset;
+use Illuminate\Database\Eloquent\Model;
 
 class FetchAssets extends BaseFetchCommand
 {
-    protected $signature = 'assets:fetch
-                            {--from=1      : ID с которого начинать}
-                            {--to=100      : ID по который брать включительно}
-                            {--chat=       : Username или числовой ID чата}
-                            {--delay-min=1 : Минимальная задержка в секундах}
-                            {--delay-max=2 : Максимальная задержка в секундах}
-                            {--skip-done   : Пропускать уже успешно обработанные (status=ok)}
-                            {--new-response : Только получить новый response и записать в базу}';
-
-    protected $description = 'Последовательно вызывает /getasset N в Telegram-чате и сохраняет ответы в БД';
-
+    protected function commandName(): string { return 'assets:fetch'; }
     protected function modelClass(): string { return Asset::class; }
     protected function botCommand(): string { return '/getasset'; }
     protected function notFoundText(): string { return '❗️ Ресурс не найден'; }
-
-    protected function processDefaults(): array
-    {
-        return ['raw_response' => null, 'title' => null, 'description' => null];
-    }
 
     public function handle(): int
     {
         return $this->handleFetch();
     }
 
+    protected function beforeSave(Model $row, array $data): array
+    {
+        return $this->withResourceNormalizedTitle($row, $data);
+    }
+
+    /**
+     * 📋 Страница ресурса
+     *
+     * 🧪 Название [III]
+     * Описание (может быть в несколько абзацев)
+     *
+     * * Предмет нельзя передать
+     * Для использования: /use_xxx
+     *
+     * Категория ресурса: ⚒ Крафтовые
+     *
+     * Дроп c монстров:
+     * ...
+     *
+     * type и subtype не трогаем: они не выводятся из "Категории ресурса".
+     */
     protected function parseResponse(string $text): array
     {
-        $lines = explode("\n", trim($text), 2);
-        $title       = trim($lines[0] ?? '');
-        $description = trim($lines[1] ?? '');
+        $text  = str_replace(["\r\n", "\r"], "\n", trim($text));
+        $lines = explode("\n", $text);
+
+        if (isset($lines[0]) && str_starts_with(trim($lines[0]), '📋')) {
+            array_shift($lines);
+        }
+        while ($lines !== [] && trim($lines[0]) === '') {
+            array_shift($lines);
+        }
+
+        $title = trim((string) array_shift($lines));
+        if ($title === '') {
+            return ['title' => null];
+        }
+
+        $body = [];
+        foreach ($lines as $line) {
+            $t = trim($line);
+            if ($this->isFooterStart($t)) {
+                break;
+            }
+            if (str_starts_with($t, '* Предмет нельзя передать')) {
+                continue; // выражено флагом is_personal
+            }
+            $body[] = rtrim($line);
+        }
+
+        // «Для использования: /use_xxx [аргументы]» -> отдельное поле use_command.
+        // Только если такая строка ровно одна; иначе (несколько команд, свободный текст,
+        // список команд под заголовком) всё остаётся в описании как есть.
+        $useLines = [];
+        foreach ($body as $i => $line) {
+            if (preg_match('/^\s*Для использования:\s*(\/use_\S.*)$/u', $line, $m)) {
+                $useLines[$i] = trim($m[1]);
+            }
+        }
+        $useCommand = null;
+        if (count($useLines) === 1) {
+            $useCommand = reset($useLines);
+            unset($body[array_key_first($useLines)]);
+        }
+
+        $description = trim(implode("\n", $body));
 
         return [
-            'title'       => $title ?: null,
-            'description' => $description ?: null,
+            'title'       => $title,
+            'description' => $description !== '' ? $description : null,
+            'use_command' => $useCommand,
+            'grade'       => preg_match('/\[(I{1,3}\+?|IV\+?)]/u', $title, $m) ? $m[1] : null,
+            'is_personal' => str_contains($text, 'Предмет нельзя передать'),
+            'is_event'    => (bool) preg_match('/\[Ивент]/iu', $title),
         ];
+    }
+
+    private function isFooterStart(string $line): bool
+    {
+        return str_starts_with($line, 'Категория ресурса:')
+            || (bool) preg_match('/^Дроп\s+\S{1,2}\s+монстров:/u', $line);
     }
 }

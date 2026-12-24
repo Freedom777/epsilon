@@ -15,13 +15,14 @@ return new class extends Migration
             $table->string('normalized_title')->nullable();
             $table->string('type', 50)->nullable();         // тип
             $table->string('subtype', 50)->nullable();      // подтип
+            $table->string('use_command')->nullable();      // «Для использования: /use_xxx [аргументы]»
             $table->enum('grade', array_column(ItemGradeEnum::cases(), 'value'))->nullable();
             $table->boolean('is_personal')->default(false);
             $table->boolean('is_event')->default(false);
             $table->enum('status', ['process', 'ok', 'empty', 'error'])->default('process');
             $table->timestamps();
             $table->text('description')->nullable();     // остальной текст
-            $table->text('raw_response')->nullable();    // сырой ответ от бота
+            $table->text('raw_response')->nullable();    // сырой ответ от бота (последний скачанный)
         });
     }
 

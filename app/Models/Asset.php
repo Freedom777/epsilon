@@ -16,14 +16,19 @@ class Asset extends Model
         'normalized_title',
         'type',
         'subtype',
+        'grade',
+        'is_personal',
+        'is_event',
         'status',
         'description',
+        'use_command',
         'raw_response',
-        'raw_response_new',
     ];
 
     protected $casts = [
-        'id' => 'integer',
+        'id'          => 'integer',
+        'is_personal' => 'boolean',
+        'is_event'    => 'boolean',
     ];
 
     public function listings(): HasMany

@@ -3,20 +3,16 @@
 namespace App\Console\Commands;
 
 use App\Models\Mob;
+use App\Services\LocationResolver;
 
 class FetchMobs extends BaseFetchCommand
 {
-    protected $signature = 'mobs:fetch
-                            {--from=1      : ID с которого начинать}
-                            {--to=100      : ID по который брать включительно}
-                            {--chat=       : Username или числовой ID чата}
-                            {--delay-min=1 : Минимальная задержка в секундах}
-                            {--delay-max=2 : Максимальная задержка в секундах}
-                            {--skip-done   : Пропускать уже успешно обработанные}
-                            {--new-response : Только получить новый response и записать в базу}';
+    /** Колонки таблицы mobs, которые parseResponse() отдаёт в update(). */
+    private const MOB_COLUMNS = ['title', 'level', 'exp', 'gold', 'location_id'];
 
-    protected $description = 'Последовательно вызывает /getmob N в Telegram-чате и сохраняет ответы в БД';
+    private ?LocationResolver $locationResolver = null;
 
+    protected function commandName(): string { return 'mobs:fetch'; }
     protected function modelClass(): string { return Mob::class; }
     protected function botCommand(): string { return '/getmob'; }
     protected function notFoundText(): string { return '❗️ Монстр не найден'; }
@@ -26,13 +22,42 @@ class FetchMobs extends BaseFetchCommand
         return $this->handleFetch();
     }
 
+    /**
+     * Только поля таблицы mobs. Дроп (drop_asset / drop_item) в mobs не хранится —
+     * он разбирается в parse() и будет синкаться в пивоты отдельным шагом (TODO).
+     */
     protected function parseResponse(string $text): array
+    {
+        $data = $this->parse($text);
+
+        if ($data['extra'] !== null) {
+            $this->newLine();
+            $this->warn('Нераспознанные строки: ' . str_replace("\n", ' | ', $data['extra']));
+        }
+
+        $data['location_id'] = $this->resolveLocationId($data);
+
+        $columns = array_intersect_key($data, array_flip(self::MOB_COLUMNS));
+
+        // Локация не определилась — не затираем уже сохранённую
+        if ($columns['location_id'] === null) {
+            unset($columns['location_id']);
+        }
+
+        return $columns;
+    }
+
+    /**
+     * Полный разбор ответа бота. Без обращений к БД.
+     */
+    public function parse(string $text): array
     {
         $data = [
             'title'      => null,
             'level'      => null,
             'city'       => null,
             'location'   => null,
+            'npc'        => null,   // NPC, который пускает в подземелье
             'exp'        => null,
             'gold'       => null,
             'drop_asset' => null,
@@ -97,6 +122,8 @@ class FetchMobs extends BaseFetchCommand
                 $data['level'] = (int) trim(substr($line, strpos($line, ':') + 1));
             } elseif (str_starts_with($line, '🗺')) {
                 $this->parseZone($line, $data);
+            } elseif (str_starts_with($line, '🏰 Подземелье:')) {
+                $this->parseDungeon($line, $data);
             } elseif (str_starts_with($line, '✨')) {
                 $data['exp'] = (int) trim(substr($line, strpos($line, ':') + 1));
             } elseif (str_starts_with($line, '💰')) {
@@ -121,13 +148,50 @@ class FetchMobs extends BaseFetchCommand
         return $data;
     }
 
+    private function resolveLocationId(array $data): ?int
+    {
+        if ($data['location'] === null) {
+            return null;
+        }
+
+        $this->locationResolver ??= LocationResolver::fromDatabase();
+
+        $id = $this->locationResolver->resolve($data['city'], $data['location']);
+
+        if ($id === null) {
+            $this->newLine();
+            $this->warn(sprintf(
+                'Локация не найдена в БД: "%s" (город: "%s")',
+                $data['location'],
+                $data['city'] ?? '—'
+            ));
+        }
+
+        return $id;
+    }
+
+    /** 🗺 Зона охоты: 🏞 Устье реки (🏛 Аквелия) */
     private function parseZone(string $line, array &$data): void
     {
         $value = trim(substr($line, strpos($line, ':') + 1));
 
-        if (preg_match('/^(.+?)\s*\((.+?)\)$/', $value, $m)) {
+        if (preg_match('/^(.+?)\s*\((.+?)\)$/u', $value, $m)) {
             $data['location'] = trim($m[1]);
             $data['city']     = trim($m[2]);
+        } else {
+            $data['location'] = $value;
+        }
+    }
+
+    /** 🏰 Подземелье: Подвалы Миледона (👑🏛 Миледон, 🏰🧙‍♂️ Сумасшедший Жак) */
+    private function parseDungeon(string $line, array &$data): void
+    {
+        $value = trim(substr($line, strpos($line, ':') + 1));
+
+        if (preg_match('/^(.+?)\s*\(([^,()]+),\s*([^()]+)\)$/u', $value, $m)) {
+            $data['location'] = trim($m[1]);
+            $data['city']     = trim($m[2]);
+            $data['npc']      = trim($m[3]);
         } else {
             $data['location'] = $value;
         }

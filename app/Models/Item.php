@@ -17,6 +17,7 @@ class Item extends Model
     protected $fillable = [
         'id',
         'title',
+        'normalized_title',
         'type',
         'subtype',
         'grade',
@@ -29,7 +30,6 @@ class Item extends Model
         'extra',
         'description',
         'raw_response',
-        'raw_response_new'
     ];
 
     protected $casts = [
