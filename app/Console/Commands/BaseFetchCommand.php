@@ -43,7 +43,7 @@ abstract class BaseFetchCommand extends Command
     public function __construct(protected readonly TelegramFetcher $fetcher)
     {
         // Laravel разбирает $signature в parent::__construct(), поэтому задаём её заранее
-        $this->signature   = $this->commandName() . self::SIGNATURE_OPTIONS;
+        $this->signature   = $this->commandName() . self::SIGNATURE_OPTIONS . $this->extraSignatureOptions();
         $this->description ??= sprintf(
             'Вызывает %s N в Telegram-чате: скачивание в raw_response и/или разбор в колонки',
             $this->botCommand()
@@ -77,6 +77,12 @@ abstract class BaseFetchCommand extends Command
 
     /** Имя artisan-команды: 'assets:fetch', 'items:fetch', 'mobs:fetch' */
     abstract protected function commandName(): string;
+
+    /** Дополнительные опции конкретной команды в формате signature, напр. "\n {--foo : ...}". */
+    protected function extraSignatureOptions(): string
+    {
+        return '';
+    }
 
     /** Класс модели: Asset::class, Item::class, Mob::class */
     abstract protected function modelClass(): string;

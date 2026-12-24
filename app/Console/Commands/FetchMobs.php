@@ -17,9 +17,27 @@ class FetchMobs extends BaseFetchCommand
     protected function botCommand(): string { return '/getmob'; }
     protected function notFoundText(): string { return '❗️ Монстр не найден'; }
 
+    protected function extraSignatureOptions(): string
+    {
+        return "\n        {--sync-drop : После разбора пересобрать связи дропа (mobs:sync-drop для того же диапазона ID)}";
+    }
+
     public function handle(): int
     {
-        return $this->handleFetch();
+        $code = $this->handleFetch();
+
+        // Дроп берётся из raw_response, поэтому синк имеет смысл только после успешного запуска
+        // и не в режиме --download-only (колонки не разбирались, но raw_response уже обновлён — синк всё равно уместен).
+        if ($code === self::SUCCESS && $this->option('sync-drop')) {
+            $this->newLine();
+            $code = $this->call('mobs:sync-drop', array_filter([
+                '--from'    => $this->option('from'),
+                '--to'      => $this->option('to'),
+                '--dry-run' => (bool) $this->option('dry-run'),
+            ]));
+        }
+
+        return $code;
     }
 
     /**
