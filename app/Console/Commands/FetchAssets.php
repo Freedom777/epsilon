@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Asset;
+use App\Support\Normalizer;
 use Illuminate\Database\Eloquent\Model;
 
 class FetchAssets extends BaseFetchCommand
@@ -88,7 +89,8 @@ class FetchAssets extends BaseFetchCommand
             'title'       => $title,
             'description' => $description !== '' ? $description : null,
             'use_command' => $useCommand,
-            'grade'       => preg_match('/\[(I{1,3}\+?|IV\+?)]/u', $title, $m) ? $m[1] : null,
+            // у книг метка — уровень (остаётся в названии), грейда нет
+            'grade'       => !Normalizer::isLevelBook($title) && preg_match('/\[(I{1,3}\+?|IV\+?)]/u', $title, $m) ? $m[1] : null,
             'is_personal' => str_contains($text, 'Предмет нельзя передать'),
             'is_event'    => (bool) preg_match('/\[Ивент]/iu', $title),
         ];

@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Support\Normalizer;
+
 /**
  * MessageParser
  *
@@ -277,7 +279,8 @@ class MessageParser
         // 2. Нормализуем грейд (латинские l → римские I) и извлекаем
         $line  = $this->normalizeFakeRomanGrade($line);
         $grade = null;
-        if (preg_match(self::GRADE_PATTERN, $line, $m)) {
+        // «Книга ...»: метка в скобках — уровень, остаётся в названии (грейда нет)
+        if (!Normalizer::isLevelBook($line) && preg_match(self::GRADE_PATTERN, $line, $m)) {
             $grade = $this->normalizeGrade($m[1]);
             $line  = preg_replace(self::GRADE_PATTERN, '', $line, 1);
         }

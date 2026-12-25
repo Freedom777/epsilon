@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Asset;
 use App\Models\Item;
 use App\Models\ProductPending;
+use App\Support\Normalizer;
 use App\Support\Utf8Helper;
 use Illuminate\Support\Collection;
 
@@ -269,6 +270,11 @@ class MatchingService
         $title = Utf8Helper::clean($title);
         if (blank($title)) {
             return '';
+        }
+
+        // Книги: римская метка — уровень, а не грейд; нормализуем так же, как в базе
+        if (Normalizer::isLevelBook($title)) {
+            return Normalizer::resource($title);
         }
 
         $title = preg_replace('/\s*\[Ивент]\s*|\s*\[[IVX+]+]\s*/u', '', $title) ?? $title;

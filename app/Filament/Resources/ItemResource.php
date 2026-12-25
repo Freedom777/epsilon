@@ -65,7 +65,7 @@ class ItemResource extends Resource
                     })
                     ->default('—'),
 
-                Tables\Columns\IconColumn::make('personal')
+                Tables\Columns\IconColumn::make('is_personal')
                     ->label('Персональный')
                     ->boolean()
                     ->trueColor('danger')
@@ -110,7 +110,7 @@ class ItemResource extends Resource
 
                 Tables\Filters\SelectFilter::make('grade')
                     ->label('Грейд')
-                    ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV']),
+                    ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV', 'IV+' => 'IV+']),
 
                 Tables\Filters\SelectFilter::make('rarity')
                     ->label('Редкость')
@@ -122,7 +122,7 @@ class ItemResource extends Resource
                         'легендарная' => 'Легендарная',
                     ]),
 
-                Tables\Filters\TernaryFilter::make('personal')
+                Tables\Filters\TernaryFilter::make('is_personal')
                     ->label('Персональный')
                     ->placeholder('Все')
                     ->trueLabel('Только персональные')
@@ -190,7 +190,7 @@ class ItemResource extends Resource
 
                 Forms\Components\Select::make('grade')
                     ->label('Грейд')
-                    ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV'])
+                    ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV', 'IV+' => 'IV+'])
                     ->placeholder('Без грейда'),
 
                 Forms\Components\Select::make('rarity')
@@ -203,7 +203,7 @@ class ItemResource extends Resource
                         'легендарная' => 'Легендарная',
                     ]),
 
-                Forms\Components\Toggle::make('personal')
+                Forms\Components\Toggle::make('is_personal')
                     ->label('Персональный предмет')
                     ->default(false),
 

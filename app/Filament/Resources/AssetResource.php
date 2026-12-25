@@ -84,7 +84,7 @@ class AssetResource extends Resource
 
                 Tables\Filters\SelectFilter::make('grade')
                     ->label('Грейд')
-                    ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV']),
+                    ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV', 'IV+' => 'IV+']),
 
                 Tables\Filters\SelectFilter::make('status')
                     ->label('Статус')
@@ -137,7 +137,7 @@ class AssetResource extends Resource
 
                 Forms\Components\Select::make('grade')
                     ->label('Грейд')
-                    ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV'])
+                    ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV', 'IV+' => 'IV+'])
                     ->placeholder('Без грейда'),
 
                 Forms\Components\Toggle::make('is_event')
@@ -161,9 +161,9 @@ class AssetResource extends Resource
                     ->label('Описание')
                     ->rows(4),
 
-                Forms\Components\Textarea::make('drop_monster')
-                    ->label('Дроп с монстров')
-                    ->rows(4),
+                Forms\Components\TextInput::make('use_command')
+                    ->label('Команда для использования')
+                    ->maxLength(255),
             ]),
         ]);
     }

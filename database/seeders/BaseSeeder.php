@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Support\Normalizer;
 use Illuminate\Database\Seeder;
 
 abstract class BaseSeeder extends Seeder
@@ -41,11 +42,15 @@ abstract class BaseSeeder extends Seeder
         return $rows;
     }
 
+    /** Нормализация городов, локаций и NPC — одна реализация для всего проекта. */
     protected function normalize(string $name): string
     {
-        // Убираем эмодзи
-        $name = preg_replace('/[\x{200D}\x{20E3}\x{1F000}-\x{1FFFF}\x{2600}-\x{27FF}\x{2300}-\x{23FF}\x{FE00}-\x{FEFF}]+/u', '', $name);
-        // Убираем лишние пробелы и приводим к нижнему регистру
-        return mb_strtolower(trim(preg_replace('/\s+/', ' ', $name)));
+        return Normalizer::normalize($name);
+    }
+
+    /** Нормализация названий ресурсов и предметов. */
+    protected function normalizeResource(string $title): string
+    {
+        return Normalizer::resource($title);
     }
 }

@@ -21,6 +21,7 @@ class AssetsSeeder extends BaseSeeder
             $normalizedTitle    = trim($row['normalized_title']) ?: null;
             $type               = trim($row['type']) ?: null;
             $subtype            = trim($row['subtype']) ?: null;
+            $useCommand         = trim($row['use_command'] ?? '') ?: null;
             $grade              = trim($row['grade']) ?: null;
             $isPersonal         = (bool) trim($row['is_personal']);
             $isEvent            = (bool) trim($row['is_event']);
@@ -35,6 +36,7 @@ class AssetsSeeder extends BaseSeeder
                     'normalized_title'  => $normalizedTitle,
                     'type'              => $type,
                     'subtype'           => $subtype,
+                    'use_command'       => $useCommand,
                     'grade'             => $grade,
                     'is_personal'       => $isPersonal,
                     'is_event'          => $isEvent,

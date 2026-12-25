@@ -37,9 +37,20 @@ class Normalizer
     public static function resource(string $title): string
     {
         $s = preg_replace('/[^\p{L}\p{N}\s\[\]()+%\-]/u', '', $title);
-        $s = preg_replace('/\s*\[(?:I{1,3}\+?|IV\+?|Ивент)\]\s*/iu', ' ', $s);
+
+        // У книг римская метка — это уровень навыка, а не грейд: остаётся в названии.
+        $tags = self::isLevelBook($title) ? 'Ивент' : '(?:I{1,3}\+?|IV\+?|Ивент)';
+        $s = preg_replace('/\s*\[' . $tags . '\]\s*/iu', ' ', $s);
         $s = str_replace(['[', ']', '(', ')'], '', $s);
 
         return mb_strtolower(trim(preg_replace('/\s+/u', ' ', $s)));
+    }
+
+    /**
+     * «Книга ...» (например «📓 Книга расового навыка [VIII]»): метка в скобках — уровень, не грейд.
+     */
+    public static function isLevelBook(string $title): bool
+    {
+        return (bool) preg_match('/^[^\p{L}\p{N}]*книга\s/iu', $title);
     }
 }

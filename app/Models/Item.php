@@ -34,10 +34,6 @@ class Item extends Model
 
     protected $casts = [
         'id'                 => 'integer',
-        'type_normalized'    => ItemTypeEnum::class,
-        'subtype_normalized' => ItemSubtypeEnum::class,
-        'rarity_normalized'  => ItemRarityEnum::class,
-        'grade_normalized'   => ItemGradeEnum::class,
         'is_personal'        => 'boolean',
         'is_event'           => 'boolean',
     ];
