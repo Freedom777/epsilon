@@ -311,7 +311,7 @@ class MessageParser
         // 5. Иконка в начале
         $icon = null;
         $line = trim($line);
-        if (preg_match('/^([\p{So}\p{Sk}\p{Sm}\x{1F000}-\x{1FFFF}\x{2600}-\x{27FF}\x{2300}-\x{23FF}]+)\s*/u', $line, $m)) {
+        if (preg_match('/^([\p{So}\p{Sk}\p{Sm}\x{1F000}-\x{1FFFF}\x{2600}-\x{27FF}\x{2300}-\x{23FF}\x{FE0F}\x{200D}]+)\s*/u', $line, $m)) {
             $icon = trim($m[1]);
             $line = trim(mb_substr($line, mb_strlen($m[0])));
         }
@@ -370,6 +370,7 @@ class MessageParser
                     $givePart = trim(preg_replace('/[-–—]?\s*\d+\s*шт/ui', '', $givePart));
                 }
 
+                [$giveGrade, $givePart] = $this->splitGrade($givePart);
                 [$giveIcon, $giveName] = $this->extractIconAndName($givePart);
                 $giveLine = trim($giveIcon . ' ' . $giveName);
 
@@ -399,6 +400,7 @@ class MessageParser
                         }
                     }
 
+                    [$wantGrade, $wantPart] = $this->splitGrade($wantPart);
                     [$wantIcon, $wantName] = $this->extractIconAndName($wantPart);
                     $wantLine = trim($wantIcon . ' ' . $wantName);
 
@@ -406,11 +408,13 @@ class MessageParser
                         $exchanges[] = [
                             'give_icon'           => $giveIcon,
                             'give_name'           => $giveName,
+                            'give_grade'          => $giveGrade,
                             'give_qty'            => $giveQty,
                             'give_hero_class'     => HeroClass::fromMarketLine($giveLine)?->value,
                             'give_is_event'       => (bool) preg_match('/\[Ивент]/iu', $giveLine),
                             'want_icon'           => $wantIcon,
                             'want_name'           => $wantName,
+                            'want_grade'          => $wantGrade,
                             'want_qty'            => $wantQty,
                             'want_hero_class'     => HeroClass::fromMarketLine($wantLine)?->value,
                             'want_is_event'       => (bool) preg_match('/\[Ивент]/iu', $wantLine),
@@ -581,6 +585,26 @@ class MessageParser
             $key = mb_strtolower($m[1]);
             return '[' . (self::GRADE_NORMALIZE[$key] ?? mb_strtoupper($m[1])) . ']';
         }, $line);
+    }
+
+    /**
+     * Достаём грейд из части обмена («🔖 Свиток заточки [III]») и убираем его из текста.
+     * У книг «Книга ...» метка — уровень, её не трогаем.
+     *
+     * @return array{0: ?string, 1: string} [grade, текст без грейда]
+     */
+    private function splitGrade(string $text): array
+    {
+        $text = $this->normalizeFakeRomanGrade($text);
+
+        if (!Normalizer::isLevelBook($text) && preg_match(self::GRADE_PATTERN, $text, $m)) {
+            return [
+                $this->normalizeGrade($m[1]),
+                trim(preg_replace(self::GRADE_PATTERN, '', $text, 1)),
+            ];
+        }
+
+        return [null, $text];
     }
 
     /**
@@ -757,7 +781,7 @@ class MessageParser
         $icon = null;
         $name = $text;
 
-        if (preg_match('/^([\p{So}\p{Sk}\p{Sm}\x{1F000}-\x{1FFFF}\x{2600}-\x{27FF}\x{2300}-\x{23FF}]+)\s*/u', $text, $m)) {
+        if (preg_match('/^([\p{So}\p{Sk}\p{Sm}\x{1F000}-\x{1FFFF}\x{2600}-\x{27FF}\x{2300}-\x{23FF}\x{FE0F}\x{200D}]+)\s*/u', $text, $m)) {
             $icon = trim($m[1]);
             $name = trim(mb_substr($text, mb_strlen($m[0])));
         }
