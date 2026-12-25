@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\HeroClass;
 use App\Enums\ItemGradeEnum;
 use App\Enums\ItemRarityEnum;
 use App\Enums\ItemSubtypeEnum;
@@ -19,6 +20,7 @@ return new class extends Migration
             $table->enum('type', array_column(ItemTypeEnum::cases(), 'value'))->nullable();
             $table->enum('subtype', array_column(ItemSubtypeEnum::cases(), 'value'))->nullable();
             $table->enum('grade', array_column(ItemGradeEnum::cases(), 'value'))->nullable();
+            $table->enum('hero_class', array_column(HeroClass::cases(), 'value'))->nullable(); // класс героя (вариант экипировки)
             $table->enum('rarity', array_column(ItemRarityEnum::cases(), 'value'))->nullable();
             $table->unsignedSmallInteger('durability_max')->nullable();
             $table->unsignedSmallInteger('price')->nullable();

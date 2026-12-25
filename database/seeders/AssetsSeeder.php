@@ -23,6 +23,7 @@ class AssetsSeeder extends BaseSeeder
             $subtype            = trim($row['subtype']) ?: null;
             $useCommand         = trim($row['use_command'] ?? '') ?: null;
             $grade              = trim($row['grade']) ?: null;
+            $heroClass          = trim($row['hero_class'] ?? '') ?: null;
             $isPersonal         = (bool) trim($row['is_personal']);
             $isEvent            = (bool) trim($row['is_event']);
             $status             = MainStatusEnum::OK;
@@ -38,6 +39,7 @@ class AssetsSeeder extends BaseSeeder
                     'subtype'           => $subtype,
                     'use_command'       => $useCommand,
                     'grade'             => $grade,
+                    'hero_class'        => $heroClass,
                     'is_personal'       => $isPersonal,
                     'is_event'          => $isEvent,
                     'status'            => $status,

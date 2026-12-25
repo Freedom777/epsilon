@@ -17,6 +17,7 @@ class Asset extends Model
         'type',
         'subtype',
         'grade',
+        'hero_class',
         'is_personal',
         'is_event',
         'status',

@@ -23,6 +23,7 @@ class ItemsSeeder extends BaseSeeder
             $type               = trim($row['type']) ?: null;
             $subtype            = trim($row['subtype']) ?: null;
             $grade              = trim($row['grade']) ?: null;
+            $heroClass          = trim($row['hero_class'] ?? '') ?: null;
             $rarity             = trim($row['rarity']) ?: null;
             $durabilityMax      = (int) trim($row['durability_max']);
             $price              = (int) trim($row['price']);
@@ -41,6 +42,7 @@ class ItemsSeeder extends BaseSeeder
                     'type'              => $type,
                     'subtype'           => $subtype,
                     'grade'             => $grade,
+                    'hero_class'        => $heroClass,
                     'rarity'            => $rarity,
                     'durability_max'    => $durabilityMax,
                     'price'             => $price,

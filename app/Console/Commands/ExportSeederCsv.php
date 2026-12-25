@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Пересобирает database/seeders/data/{assets,items}.csv из БД.
@@ -39,13 +40,30 @@ class ExportSeederCsv extends Command
         }
         $this->line('Проверка формата: OK');
 
-        $header = $csv['header'];
-        $idIdx  = array_search('id', $header, true);
+        $oldHeader = $csv['header'];
+        $idIdx     = array_search('id', $oldHeader, true);
 
         $old = [];
         foreach ($csv['rows'] as $row) {
-            $old[(int) $row[$idIdx]] = array_combine($header, $row);
+            $old[(int) $row[$idIdx]] = array_combine($oldHeader, $row);
         }
+
+        // Новые колонки таблицы, которых ещё нет в CSV, вставляем в заголовок на то же место, что и в БД
+        $header  = $oldHeader;
+        $newCols = [];
+        $dbCols  = Schema::getColumnListing($table);
+        foreach ($dbCols as $i => $col) {
+            if (in_array($col, ['created_at', 'updated_at'], true) || in_array($col, $header, true)) {
+                continue;
+            }
+            $prev = $i > 0 ? array_search($dbCols[$i - 1], $header, true) : false;
+            array_splice($header, $prev === false ? count($header) : $prev + 1, 0, [$col]);
+            $newCols[] = $col;
+        }
+        if ($newCols) {
+            $this->line('Новые колонки в CSV: ' . implode(', ', $newCols));
+        }
+        $csv['header'] = $header;
 
         $rows = [];
         $added = [];
@@ -75,7 +93,7 @@ class ExportSeederCsv extends Command
                 $added[] = $id;
             } else {
                 foreach ($header as $col) {
-                    if ($old[$id][$col] !== $line[$col]) {
+                    if (!in_array($col, $newCols, true) && $old[$id][$col] !== $line[$col]) {
                         $diff[$col] = ($diff[$col] ?? 0) + 1;
                         if (count($examples[$col] ?? []) < 3) {
                             $examples[$col][] = sprintf('id %d: %s → %s', $id, $this->short($old[$id][$col]), $this->short($line[$col]));

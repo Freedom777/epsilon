@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\HeroClass;
 use App\Enums\ItemGradeEnum;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -17,6 +18,7 @@ return new class extends Migration
             $table->string('subtype', 50)->nullable();      // подтип
             $table->string('use_command')->nullable();      // «Для использования: /use_xxx [аргументы]»
             $table->enum('grade', array_column(ItemGradeEnum::cases(), 'value'))->nullable();
+            $table->enum('hero_class', array_column(HeroClass::cases(), 'value'))->nullable(); // класс героя (книги навыков, рецепты)
             $table->boolean('is_personal')->default(false);
             $table->boolean('is_event')->default(false);
             $table->enum('status', ['process', 'ok', 'empty', 'error'])->default('process');

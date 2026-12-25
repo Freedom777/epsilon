@@ -21,6 +21,7 @@ class Item extends Model
         'type',
         'subtype',
         'grade',
+        'hero_class',
         'rarity',
         'durability_max',
         'price',

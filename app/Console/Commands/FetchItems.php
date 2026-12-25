@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\HeroClass;
 use App\Enums\ItemTypeEnum;
 use App\Models\Item;
 use Illuminate\Database\Eloquent\Model;
@@ -45,6 +46,7 @@ class FetchItems extends BaseFetchCommand
             'type'           => null,
             'subtype'        => null,
             'grade'          => null,
+            'hero_class'     => null,
             'rarity'         => null,
             'extra'          => null,
             'durability_max' => null,
@@ -74,6 +76,7 @@ class FetchItems extends BaseFetchCommand
         }
         $data['title']    = $title;
         $data['is_event'] = (bool) preg_match('/\[Ивент]/iu', $title);
+        $data['hero_class'] = HeroClass::fromItemTitle($title)?->value;
 
         // Грейд на случай, если отдельной строки «Грейд:» нет
         if (preg_match('/\[(I{1,3}\+?|IV\+?)]/u', $title, $m)) {

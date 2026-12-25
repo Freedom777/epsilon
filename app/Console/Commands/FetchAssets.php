@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Enums\HeroClass;
 use App\Models\Asset;
 use App\Support\Normalizer;
 use Illuminate\Database\Eloquent\Model;
@@ -91,6 +92,7 @@ class FetchAssets extends BaseFetchCommand
             'use_command' => $useCommand,
             // у книг метка — уровень (остаётся в названии), грейда нет
             'grade'       => !Normalizer::isLevelBook($title) && preg_match('/\[(I{1,3}\+?|IV\+?)]/u', $title, $m) ? $m[1] : null,
+            'hero_class'  => HeroClass::fromAssetTitle($title)?->value,
             'is_personal' => str_contains($text, 'Предмет нельзя передать'),
             'is_event'    => (bool) preg_match('/\[Ивент]/iu', $title),
         ];
