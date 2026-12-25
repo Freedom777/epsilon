@@ -172,6 +172,7 @@ class MatchingService
     /**
      * Выбор одного из нескольких кандидатов с одинаковым (normalized_title, grade).
      *
+     *  0. устаревшие версии (is_obsolete) отбрасываем, если есть актуальные;
      *  1. класс героя указан → оставляем только его (если такие есть);
      *  2. [Ивент] — предпочтение: оставляем версию с таким же is_event (если такие есть);
      *  3. всё ещё несколько и среди них разные классы → false (неоднозначно, угадывать не будем);
@@ -184,6 +185,12 @@ class MatchingService
     {
         if ($candidates->count() <= 1) {
             return $candidates->first();
+        }
+
+        // «Устаревшее» (старая версия предмета, у assets поля нет) — предпочитаем актуальные, если они есть
+        $current = $candidates->filter(fn ($m) => !$m->is_obsolete);
+        if ($current->isNotEmpty()) {
+            $candidates = $current;
         }
 
         if ($heroClass) {

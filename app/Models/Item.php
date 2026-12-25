@@ -27,6 +27,7 @@ class Item extends Model
         'price',
         'is_personal',
         'is_event',
+        'is_obsolete',
         'status',
         'extra',
         'description',
@@ -37,6 +38,7 @@ class Item extends Model
         'id'                 => 'integer',
         'is_personal'        => 'boolean',
         'is_event'           => 'boolean',
+        'is_obsolete'        => 'boolean',
     ];
 
     public function listings(): HasMany

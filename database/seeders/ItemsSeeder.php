@@ -29,6 +29,7 @@ class ItemsSeeder extends BaseSeeder
             $price              = (int) trim($row['price']);
             $isPersonal         = (bool) trim($row['is_personal']);
             $isEvent            = (bool) trim($row['is_event']);
+            $isObsolete         = (bool) trim($row['is_obsolete'] ?? '');
             $status             = MainStatusEnum::OK;
             $extra              = trim($row['extra']) ?: null;
             $description        = trim($row['description']) ?: null;
@@ -48,6 +49,7 @@ class ItemsSeeder extends BaseSeeder
                     'price'             => $price,
                     'is_personal'       => $isPersonal,
                     'is_event'          => $isEvent,
+                    'is_obsolete'       => $isObsolete,
                     'status'            => $status,
                     'extra'             => $extra,
                     'description'       => $description,

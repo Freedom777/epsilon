@@ -52,6 +52,7 @@ class FetchItems extends BaseFetchCommand
             'durability_max' => null,
             'is_personal'    => false,
             'is_event'       => false,
+            'is_obsolete'    => false,
             'price'          => null,
         ];
 
@@ -118,6 +119,9 @@ class FetchItems extends BaseFetchCommand
         }
 
         $data['description'] = $description !== [] ? implode("\n", $description) : null;
+        // Бот помечает старые версии предметов вместо описания строкой «Устаревшее»
+        $data['is_obsolete'] = $data['description'] !== null
+            && mb_strtolower(trim($data['description'])) === 'устаревшее';
         $data['extra']       = $extra !== [] ? implode("\n", $extra) : null;
 
         return $data;

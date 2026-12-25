@@ -26,6 +26,7 @@ return new class extends Migration
             $table->unsignedSmallInteger('price')->nullable();
             $table->boolean('is_personal')->default(false);
             $table->boolean('is_event')->default(false);
+            $table->boolean('is_obsolete')->default(false); // «Устаревшее»: бот помечает старые версии предметов
             $table->enum('status', ['process', 'ok', 'empty', 'error'])->default('process');
             $table->timestamps();
             $table->text('extra')->nullable();

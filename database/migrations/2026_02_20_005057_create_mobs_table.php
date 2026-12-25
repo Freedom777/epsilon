@@ -14,7 +14,11 @@ return new class extends Migration
         Schema::create('mobs', function (Blueprint $table) {
             $table->unsignedBigInteger('id')->primary();
             $table->foreignId('location_id')->nullable()->constrained('locations')->cascadeOnUpdate()->nullOnDelete();
-            $table->string('title')->nullable()->collation('utf8mb4_bin');
+            // utf8mb4_bin нужен в MySQL/MariaDB (регистро- и акценточувствительные названия); SQLite (тесты) такого collation не знает
+            $title = $table->string('title')->nullable();
+            if (Schema::getConnection()->getDriverName() !== 'sqlite') {
+                $title->collation('utf8mb4_bin');
+            }
             $table->unsignedSmallInteger('level')->nullable();
             $table->unsignedSmallInteger('exp')->nullable();
             $table->unsignedSmallInteger('gold')->nullable();
