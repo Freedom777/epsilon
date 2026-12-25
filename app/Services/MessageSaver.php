@@ -80,7 +80,12 @@ class MessageSaver
 
         while ($attempts-- > 0) {
             try {
-                $match = $this->matchingService->match($item['name'], $item['grade'] ?? null);
+                $match = $this->matchingService->match(
+                    $item['name'],
+                    $item['grade'] ?? null,
+                    $item['hero_class'] ?? null,
+                    (bool) ($item['is_event'] ?? false),
+                );
 
                 // Товар не найден — ушёл в product_pendings, листинг не создаём
                 if (!$match) {
@@ -153,11 +158,15 @@ class MessageSaver
             $giveMatch = $this->matchingService->match(
                 $exchange['give_name'],
                 $exchange['give_grade'] ?? null,
+                $exchange['give_hero_class'] ?? null,
+                (bool) ($exchange['give_is_event'] ?? false),
             );
 
             $wantMatch = $this->matchingService->match(
                 $exchange['want_name'],
                 $exchange['want_grade'] ?? null,
+                $exchange['want_hero_class'] ?? null,
+                (bool) ($exchange['want_is_event'] ?? false),
             );
 
             // Сохраняем только если оба товара найдены

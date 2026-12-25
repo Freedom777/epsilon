@@ -79,7 +79,8 @@ enum HeroClass: string
     {
         $rest = preg_replace('/^[^\p{L}\p{N}]+/u', '', $title) ?? $title;
 
-        if (preg_match('/([\x{1F000}-\x{1FFFF}\x{2600}-\x{27FF}]\x{FE0F}?)\s*(?:\[[^\]]*]\s*)*$/u', $rest, $m)) {
+        // После эмодзи допускаются теги […] и хвостовой мусор из строки чата («-», «:», «=»)
+        if (preg_match('/([\x{1F000}-\x{1FFFF}\x{2600}-\x{27FF}]\x{FE0F}?)\s*(?:\[[^\]]*]\s*)*[\s\-–—:=,.|+]*$/u', $rest, $m)) {
             return self::fromEmoji($m[1]);
         }
 
@@ -111,6 +112,26 @@ enum HeroClass: string
         }
 
         return null;
+    }
+
+    /**
+     * Строка товара из чата (включая иконку в начале): сначала правила ресурсов
+     * (книга навыков по обложке, рецепт по эмодзи после «:»), затем экипировка
+     * (эмодзи в конце названия). У рецептов эмодзи в конце — это тип предмета, классом не считается.
+     */
+    public static function fromMarketLine(string $text): ?self
+    {
+        $asset = self::fromAssetTitle($text);
+        if ($asset !== null) {
+            return $asset;
+        }
+
+        $stripped = preg_replace('/^[^\p{L}]+/u', '', ltrim($text)) ?? $text;
+        if (preg_match('/^Рецепт/ui', $stripped)) {
+            return null;
+        }
+
+        return self::fromItemTitle($text);
     }
 
     private static function bare(string $text): string

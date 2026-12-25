@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\HeroClass;
 use App\Support\Normalizer;
 
 /**
@@ -302,6 +303,11 @@ class MessageParser
             $line              = preg_replace(self::DURABILITY_PATTERN, '', $line, 1);
         }
 
+        // Класс героя (🛡 ⚔️ 🗡 🏹 💓 🌟 в конце имени, обложка книги, эмодзи после «Рецепт:») и метка [Ивент]
+        // берём до того, как уберём иконку: они нужны для точного сопоставления вариантов
+        $heroClass = HeroClass::fromMarketLine(trim($line))?->value;
+        $isEvent   = (bool) preg_match('/\[Ивент]/iu', $line);
+
         // 5. Иконка в начале
         $icon = null;
         $line = trim($line);
@@ -335,6 +341,8 @@ class MessageParser
             'icon'               => $icon,
             'name'               => $name,
             'grade'              => $grade,
+            'hero_class'         => $heroClass,
+            'is_event'           => $isEvent,
             'enhancement'        => $enhancement,
             'durability_current' => $durabilityCurrent,
             'durability_max'     => $durabilityMax,
@@ -363,6 +371,7 @@ class MessageParser
                 }
 
                 [$giveIcon, $giveName] = $this->extractIconAndName($givePart);
+                $giveLine = trim($giveIcon . ' ' . $giveName);
 
                 $j = $i + 1;
                 if ($j < $count && preg_match('/^на\s+(.+)/ui', $linesArr[$j], $mWant)) {
@@ -391,15 +400,20 @@ class MessageParser
                     }
 
                     [$wantIcon, $wantName] = $this->extractIconAndName($wantPart);
+                    $wantLine = trim($wantIcon . ' ' . $wantName);
 
                     if ($giveName && $wantName) {
                         $exchanges[] = [
                             'give_icon'           => $giveIcon,
                             'give_name'           => $giveName,
                             'give_qty'            => $giveQty,
+                            'give_hero_class'     => HeroClass::fromMarketLine($giveLine)?->value,
+                            'give_is_event'       => (bool) preg_match('/\[Ивент]/iu', $giveLine),
                             'want_icon'           => $wantIcon,
                             'want_name'           => $wantName,
                             'want_qty'            => $wantQty,
+                            'want_hero_class'     => HeroClass::fromMarketLine($wantLine)?->value,
+                            'want_is_event'       => (bool) preg_match('/\[Ивент]/iu', $wantLine),
                             'surcharge'           => $surcharge,
                             'surcharge_currency'  => $surchargeCurrency,
                             'surcharge_direction' => $surchargeDirection,

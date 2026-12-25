@@ -60,7 +60,11 @@ class MatchingService
     // Публичный API
     // =========================================================================
 
-    public function match(string $rawTitle, ?string $grade = null): ?MatchResult
+    /**
+     * @param string|null $heroClass класс героя из строки товара (значение HeroClass) — различает варианты экипировки
+     * @param bool        $isEvent   в строке была метка [Ивент]
+     */
+    public function match(string $rawTitle, ?string $grade = null, ?string $heroClass = null, bool $isEvent = false): ?MatchResult
     {
         if (blank($rawTitle)) {
             return null;
@@ -74,11 +78,21 @@ class MatchingService
         $normalized = $this->normalize($rawTitle);
 
         // 1. Точный матч в items
-        $result = $this->exactMatchItem($normalized, $grade);
+        // false = найдено несколько вариантов разных классов, а класс в сообщении не указан:
+        // угадывать не ставим (ни fuzzy, ни первый попавшийся), кладём в pending
+        $result = $this->exactMatchItem($normalized, $grade, $heroClass, $isEvent);
+        if ($result === false) {
+            $this->queuePending($rawTitle, $normalized, null, 'ambiguous_variant');
+            return null;
+        }
         if ($result) return $result;
 
         // 2. Точный матч в assets
-        $result = $this->exactMatchAsset($normalized, $grade);
+        $result = $this->exactMatchAsset($normalized, $grade, $heroClass, $isEvent);
+        if ($result === false) {
+            $this->queuePending($rawTitle, $normalized, null, 'ambiguous_variant');
+            return null;
+        }
         if ($result) return $result;
 
         // 3. Апрувнутые записи в product_pendings
@@ -87,8 +101,8 @@ class MatchingService
 
         // 4. Нечёткий матч — собираем лучших кандидатов из items и assets
         $candidates = array_filter([
-            $this->fuzzyBestCandidate($normalized, $grade, 'item'),
-            $this->fuzzyBestCandidate($normalized, $grade, 'asset'),
+            $this->fuzzyBestCandidate($normalized, $grade, 'item', $heroClass),
+            $this->fuzzyBestCandidate($normalized, $grade, 'asset', $heroClass),
         ]);
 
         // Берём лучшего по score
@@ -120,19 +134,25 @@ class MatchingService
     // Точный матч
     // =========================================================================
 
-    private function exactMatchItem(string $normalized, ?string $grade): ?MatchResult
+    /** @return MatchResult|false|null false — варианты неоднозначны */
+    private function exactMatchItem(string $normalized, ?string $grade, ?string $heroClass, bool $isEvent): MatchResult|false|null
     {
-        $item = Item::where('normalized_title', $normalized)
+        $candidates = Item::where('normalized_title', $normalized)
             ->where('grade', $grade)
             ->where('status', 'ok')
-            ->first();
+            ->get();
 
+        // Дубли одного и того же предмета (старая/новая версия): берём с большим id
+        $item = $this->pickVariant($candidates, $heroClass, $isEvent, preferNewest: true);
+
+        if ($item === false) return false;
         if (!$item) return null;
 
         return new MatchResult('item', $item->id, $item, 'exact', 100.0);
     }
 
-    private function exactMatchAsset(string $normalized, ?string $grade): ?MatchResult
+    /** @return MatchResult|false|null false — варианты неоднозначны */
+    private function exactMatchAsset(string $normalized, ?string $grade, ?string $heroClass, bool $isEvent): MatchResult|false|null
     {
         $query = Asset::where('normalized_title', $normalized)
             ->where('status', 'ok');
@@ -141,11 +161,54 @@ class MatchingService
             $query->where('grade', $grade);
         }
 
-        $asset = $query->first();
+        $asset = $this->pickVariant($query->get(), $heroClass, $isEvent, preferNewest: false);
 
+        if ($asset === false) return false;
         if (!$asset) return null;
 
         return new MatchResult('asset', $asset->id, $asset, 'exact', 100.0);
+    }
+
+    /**
+     * Выбор одного из нескольких кандидатов с одинаковым (normalized_title, grade).
+     *
+     *  1. класс героя указан → оставляем только его (если такие есть);
+     *  2. [Ивент] — предпочтение: оставляем версию с таким же is_event (если такие есть);
+     *  3. всё ещё несколько и среди них разные классы → false (неоднозначно, угадывать не будем);
+     *  4. иначе — дубли: первый по id (или последний, если $preferNewest).
+     *
+     * @param  \Illuminate\Support\Collection<int, Item|Asset> $candidates
+     * @return Item|Asset|false|null
+     */
+    private function pickVariant(Collection $candidates, ?string $heroClass, bool $isEvent, bool $preferNewest): Item|Asset|false|null
+    {
+        if ($candidates->count() <= 1) {
+            return $candidates->first();
+        }
+
+        if ($heroClass) {
+            $byClass = $candidates->where('hero_class', $heroClass);
+            if ($byClass->isNotEmpty()) {
+                $candidates = $byClass;
+            }
+        }
+
+        $byEvent = $candidates->filter(fn ($m) => (bool) $m->is_event === $isEvent);
+        if ($byEvent->isNotEmpty()) {
+            $candidates = $byEvent;
+        }
+
+        if ($candidates->count() === 1) {
+            return $candidates->first();
+        }
+
+        if ($candidates->pluck('hero_class')->unique()->count() > 1) {
+            return false;
+        }
+
+        return $preferNewest
+            ? $candidates->sortByDesc('id')->first()
+            : $candidates->sortBy('id')->first();
     }
 
     // =========================================================================
@@ -182,7 +245,7 @@ class MatchingService
      * Возвращает ВСЕГДА (даже ниже порога), чтобы передать в pending.
      * null только если коллекция пуста или score < LOW_SCORE_FLOOR.
      */
-    private function fuzzyBestCandidate(string $normalized, ?string $grade, string $sourceType): ?FuzzyCandidate
+    private function fuzzyBestCandidate(string $normalized, ?string $grade, string $sourceType, ?string $heroClass = null): ?FuzzyCandidate
     {
         $this->loadIndexes();
 
@@ -193,6 +256,10 @@ class MatchingService
 
         foreach ($index as $record) {
             if ($grade && $record->grade && $record->grade !== $grade) {
+                continue;
+            }
+
+            if ($heroClass && $record->hero_class && $record->hero_class !== $heroClass) {
                 continue;
             }
 
@@ -215,7 +282,7 @@ class MatchingService
     // Очередь на модерацию
     // =========================================================================
 
-    private function queuePending(string $rawTitle, string $normalized, ?FuzzyCandidate $candidate = null): void
+    private function queuePending(string $rawTitle, string $normalized, ?FuzzyCandidate $candidate = null, ?string $forcedReason = null): void
     {
         // Убираем невалидные UTF-8 последовательности из raw_title
         $cleanRawTitle = Utf8Helper::clean($rawTitle);
@@ -228,7 +295,7 @@ class MatchingService
         $suggestedId = $candidate?->id;
         $sourceType  = $candidate?->sourceType;
         $matchScore  = $candidate ? round($candidate->score, 1) : null;
-        $matchReason = $candidate ? 'low_score' : 'no_match';
+        $matchReason = $forcedReason ?? ($candidate ? 'low_score' : 'no_match');
 
         $existing = ProductPending::where('normalized_title', $normalized)
             ->where('status', 'pending')
@@ -285,11 +352,11 @@ class MatchingService
 
     private function loadIndexes(): void
     {
-        $this->itemsIndex  ??= Item::select(['id', 'normalized_title', 'grade', 'status'])
+        $this->itemsIndex  ??= Item::select(['id', 'normalized_title', 'grade', 'hero_class', 'status'])
             ->where('status', 'ok')
             ->get();
 
-        $this->assetsIndex ??= Asset::select(['id', 'normalized_title', 'grade', 'status'])
+        $this->assetsIndex ??= Asset::select(['id', 'normalized_title', 'grade', 'hero_class', 'status'])
             ->where('status', 'ok')
             ->get();
     }

@@ -53,7 +53,8 @@ class ExportSeederCsv extends Command
         $newCols = [];
         $dbCols  = Schema::getColumnListing($table);
         foreach ($dbCols as $i => $col) {
-            if (in_array($col, ['created_at', 'updated_at'], true) || in_array($col, $header, true)) {
+            // status, created_at, updated_at в CSV не хранятся (сидеры ставят их сами)
+            if (in_array($col, ['status', 'created_at', 'updated_at'], true) || in_array($col, $header, true)) {
                 continue;
             }
             $prev = $i > 0 ? array_search($dbCols[$i - 1], $header, true) : false;
