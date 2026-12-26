@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\HeroClass;
 use App\Filament\Resources\ItemResource\Pages;
 use App\Models\Item;
+use Filament\Actions;
 use Filament\Forms;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -52,6 +55,12 @@ class ItemResource extends Resource
                     ->badge()
                     ->default('—'),
 
+                Tables\Columns\TextColumn::make('hero_class')
+                    ->label('Класс')
+                    ->badge()
+                    ->color('primary')
+                    ->formatStateUsing(fn (?string $state) => HeroClass::displayFor($state)),
+
                 Tables\Columns\TextColumn::make('rarity')
                     ->label('Редкость')
                     ->badge()
@@ -67,6 +76,18 @@ class ItemResource extends Resource
 
                 Tables\Columns\IconColumn::make('is_personal')
                     ->label('Персональный')
+                    ->boolean()
+                    ->trueColor('danger')
+                    ->falseColor('gray'),
+
+                Tables\Columns\IconColumn::make('is_event')
+                    ->label('Ивент')
+                    ->boolean()
+                    ->trueColor('warning')
+                    ->falseColor('gray'),
+
+                Tables\Columns\IconColumn::make('is_obsolete')
+                    ->label('Устарело')
                     ->boolean()
                     ->trueColor('danger')
                     ->falseColor('gray'),
@@ -122,25 +143,41 @@ class ItemResource extends Resource
                         'легендарная' => 'Легендарная',
                     ]),
 
+                Tables\Filters\SelectFilter::make('hero_class')
+                    ->label('Класс')
+                    ->options(HeroClass::options()),
+
                 Tables\Filters\TernaryFilter::make('is_personal')
                     ->label('Персональный')
                     ->placeholder('Все')
                     ->trueLabel('Только персональные')
                     ->falseLabel('Без персональных'),
+
+                Tables\Filters\TernaryFilter::make('is_event')
+                    ->label('Ивент')
+                    ->placeholder('Все')
+                    ->trueLabel('Только ивентовые')
+                    ->falseLabel('Без ивентовых'),
+
+                Tables\Filters\TernaryFilter::make('is_obsolete')
+                    ->label('Устаревшие версии')
+                    ->placeholder('Все')
+                    ->trueLabel('Только устаревшие')
+                    ->falseLabel('Только актуальные'),
             ])
             ->defaultSort('title')
             ->actions([
-                Tables\Actions\EditAction::make(),
+                Actions\EditAction::make(),
             ])
             ->bulkActions([
-                Tables\Actions\DeleteBulkAction::make(),
+                Actions\DeleteBulkAction::make(),
             ]);
     }
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Forms\Components\Section::make('Основное')->schema([
+            Section::make('Основное')->schema([
                 Forms\Components\TextInput::make('title')
                     ->label('Название')
                     ->required()
@@ -203,8 +240,21 @@ class ItemResource extends Resource
                         'легендарная' => 'Легендарная',
                     ]),
 
+                Forms\Components\Select::make('hero_class')
+                    ->label('Класс героя')
+                    ->options(HeroClass::options())
+                    ->placeholder('Без класса'),
+
                 Forms\Components\Toggle::make('is_personal')
                     ->label('Персональный предмет')
+                    ->default(false),
+
+                Forms\Components\Toggle::make('is_event')
+                    ->label('Ивентовый предмет')
+                    ->default(false),
+
+                Forms\Components\Toggle::make('is_obsolete')
+                    ->label('Устаревшая версия')
                     ->default(false),
 
                 Forms\Components\TextInput::make('price')
@@ -223,7 +273,7 @@ class ItemResource extends Resource
                     ->required(),
             ])->columns(2),
 
-            Forms\Components\Section::make('Описание')->schema([
+            Section::make('Описание')->schema([
                 Forms\Components\Textarea::make('description')
                     ->label('Описание')
                     ->rows(3),
