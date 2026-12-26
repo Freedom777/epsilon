@@ -7,7 +7,9 @@ use App\Models\Asset;
 use App\Models\Item;
 use App\Models\Listing;
 use App\Models\PriceReference;
+use Filament\Actions;
 use Filament\Forms;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -117,21 +119,21 @@ class PriceReferenceResource extends Resource
             ])
             ->defaultSort('updated_at', 'desc')
             ->actions([
-                Tables\Actions\EditAction::make()
+                Actions\EditAction::make()
                     ->mutateFormDataUsing(function (array $data): array {
                         $data['is_manual'] = true;
                         return $data;
                     }),
             ])
             ->bulkActions([
-                Tables\Actions\DeleteBulkAction::make(),
+                Actions\DeleteBulkAction::make(),
             ]);
     }
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Forms\Components\Section::make('Товар')
+            Section::make('Товар')
                 ->schema([
                     Forms\Components\Placeholder::make('product_display')
                         ->label('Товар')
@@ -139,7 +141,7 @@ class PriceReferenceResource extends Resource
                 ])
                 ->visibleOn('edit'),
 
-            Forms\Components\Section::make('📈 Последние покупки')
+            Section::make('📈 Последние покупки')
                 ->schema([
                     Forms\Components\Placeholder::make('recent_buy')
                         ->label('')
@@ -148,7 +150,7 @@ class PriceReferenceResource extends Resource
                 ->collapsible()
                 ->visibleOn('edit'),
 
-            Forms\Components\Section::make('📉 Последние продажи')
+            Section::make('📉 Последние продажи')
                 ->schema([
                     Forms\Components\Placeholder::make('recent_sell')
                         ->label('')
@@ -157,7 +159,7 @@ class PriceReferenceResource extends Resource
                 ->collapsible()
                 ->visibleOn('edit'),
 
-            Forms\Components\Section::make('Цены покупки (💰)')
+            Section::make('Цены покупки (💰)')
                 ->description('Максимальная цена, по которой игроки покупают')
                 ->columns(3)
                 ->schema([
@@ -175,7 +177,7 @@ class PriceReferenceResource extends Resource
                         ->minValue(0),
                 ]),
 
-            Forms\Components\Section::make('Цены продажи (💰)')
+            Section::make('Цены продажи (💰)')
                 ->description('Минимальная цена, по которой игроки продают')
                 ->columns(3)
                 ->schema([
