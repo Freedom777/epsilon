@@ -168,6 +168,7 @@ class ProductPendingResource extends Resource
                             Forms\Components\Select::make('asset_id')
                                 ->label('Расходник')
                                 ->searchable()
+                                ->getOptionLabelUsing(fn ($value) => Asset::find($value)?->title)
                                 ->getSearchResultsUsing(fn (string $search) =>
                                     Asset::where('title', 'like', "%{$search}%")
                                         ->where('status', 'ok')
@@ -195,6 +196,7 @@ class ProductPendingResource extends Resource
                             Forms\Components\Select::make('item_id')
                                 ->label('Экипировка')
                                 ->searchable()
+                                ->getOptionLabelUsing(fn ($value) => Item::find($value)?->title)
                                 ->getSearchResultsUsing(fn (string $search) =>
                                     Item::where('title', 'like', "%{$search}%")
                                         ->where('status', 'ok')
@@ -251,6 +253,7 @@ class ProductPendingResource extends Resource
                         Forms\Components\Select::make('asset_id')
                             ->label('Расходник')
                             ->searchable()
+                            ->getOptionLabelUsing(fn ($value) => Asset::find($value)?->title)
                             ->getSearchResultsUsing(fn (string $search) =>
                                 Asset::where('title', 'like', "%{$search}%")
                                     ->where('status', 'ok')
@@ -281,6 +284,7 @@ class ProductPendingResource extends Resource
                         Forms\Components\Select::make('item_id')
                             ->label('Экипировка')
                             ->searchable()
+                            ->getOptionLabelUsing(fn ($value) => Item::find($value)?->title)
                             ->getSearchResultsUsing(fn (string $search) =>
                                 Item::where('title', 'like', "%{$search}%")
                                     ->where('status', 'ok')
