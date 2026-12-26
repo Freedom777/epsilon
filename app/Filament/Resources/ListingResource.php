@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\ListingResource\Pages;
 use App\Models\Listing;
+use Filament\Actions;
 use Filament\Schemas\Schema;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -109,7 +110,7 @@ class ListingResource extends Resource
             ])
             ->defaultSort('posted_at', 'desc')
             ->actions([
-                Tables\Actions\Action::make('approve')
+                Actions\Action::make('approve')
                     ->label('Норма')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
@@ -118,7 +119,7 @@ class ListingResource extends Resource
                         Notification::make()->title('Цена подтверждена как норма')->success()->send();
                     }),
 
-                Tables\Actions\Action::make('invalidate')
+                Actions\Action::make('invalidate')
                     ->label('Ошибка')
                     ->icon('heroicon-o-x-circle')
                     ->color('danger')
@@ -129,13 +130,13 @@ class ListingResource extends Resource
                     }),
             ])
             ->bulkActions([
-                Tables\Actions\BulkAction::make('bulk_approve')
+                Actions\BulkAction::make('bulk_approve')
                     ->label('Подтвердить как норму')
                     ->icon('heroicon-o-check')
                     ->color('success')
                     ->action(fn ($records) => $records->each->update(['status' => 'ok', 'anomaly_reason' => null])),
 
-                Tables\Actions\BulkAction::make('bulk_invalidate')
+                Actions\BulkAction::make('bulk_invalidate')
                     ->label('Пометить как ошибку')
                     ->icon('heroicon-o-x-mark')
                     ->color('danger')

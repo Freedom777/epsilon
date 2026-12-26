@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources;
 
+use App\Enums\HeroClass;
 use App\Filament\Resources\AssetResource\Pages;
 use App\Models\Asset;
+use Filament\Actions;
 use Filament\Forms;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -52,11 +55,23 @@ class AssetResource extends Resource
                     ->badge()
                     ->default('—'),
 
+                Tables\Columns\TextColumn::make('hero_class')
+                    ->label('Класс')
+                    ->badge()
+                    ->color('primary')
+                    ->formatStateUsing(fn (?string $state) => HeroClass::displayFor($state)),
+
                 Tables\Columns\IconColumn::make('is_event')
                     ->label('Ивент')
                     ->boolean()
                     ->trueColor('warning')
                     ->falseColor('gray'),
+
+                Tables\Columns\TextColumn::make('use_command')
+                    ->label('Команда')
+                    ->limit(30)
+                    ->default('—')
+                    ->toggleable(),
 
                 Tables\Columns\TextColumn::make('status')
                     ->label('Статус')
@@ -95,11 +110,26 @@ class AssetResource extends Resource
                         'process' => 'В обработке',
                     ]),
 
+                Tables\Filters\SelectFilter::make('hero_class')
+                    ->label('Класс')
+                    ->options(HeroClass::options()),
+
                 Tables\Filters\TernaryFilter::make('is_event')
                     ->label('Ивент')
                     ->placeholder('Все')
                     ->trueLabel('Только ивентовые')
                     ->falseLabel('Без ивентовых'),
+
+                Tables\Filters\TernaryFilter::make('has_use_command')
+                    ->label('Команда использования')
+                    ->placeholder('Все')
+                    ->trueLabel('Есть команда')
+                    ->falseLabel('Без команды')
+                    ->queries(
+                        true: fn ($query) => $query->whereNotNull('use_command')->where('use_command', '<>', ''),
+                        false: fn ($query) => $query->where(fn ($q) => $q->whereNull('use_command')->orWhere('use_command', '')),
+                        blank: fn ($query) => $query,
+                    ),
 
                 Tables\Filters\Filter::make('no_type')
                     ->label('Без типа')
@@ -107,17 +137,17 @@ class AssetResource extends Resource
             ])
             ->defaultSort('title')
             ->actions([
-                Tables\Actions\EditAction::make(),
+                Actions\EditAction::make(),
             ])
             ->bulkActions([
-                Tables\Actions\DeleteBulkAction::make(),
+                Actions\DeleteBulkAction::make(),
             ]);
     }
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Forms\Components\Section::make('Основное')->schema([
+            Section::make('Основное')->schema([
                 Forms\Components\TextInput::make('title')
                     ->label('Название')
                     ->required()
@@ -140,6 +170,11 @@ class AssetResource extends Resource
                     ->options(['I' => 'I', 'II' => 'II', 'III' => 'III', 'III+' => 'III+', 'IV' => 'IV', 'IV+' => 'IV+'])
                     ->placeholder('Без грейда'),
 
+                Forms\Components\Select::make('hero_class')
+                    ->label('Класс героя')
+                    ->options(HeroClass::options())
+                    ->placeholder('Без класса'),
+
                 Forms\Components\Toggle::make('is_event')
                     ->label('Ивентовый предмет')
                     ->default(false),
@@ -156,7 +191,7 @@ class AssetResource extends Resource
                     ->required(),
             ])->columns(2),
 
-            Forms\Components\Section::make('Описание')->schema([
+            Section::make('Описание')->schema([
                 Forms\Components\Textarea::make('description')
                     ->label('Описание')
                     ->rows(4),

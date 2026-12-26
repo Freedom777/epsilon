@@ -57,6 +57,29 @@ enum HeroClass: string
         };
     }
 
+    /**
+     * Для Filament (Select, SelectFilter): значение => «🛡 Страж».
+     *
+     * @return array<string, string>
+     */
+    public static function options(): array
+    {
+        $options = [];
+        foreach (self::cases() as $case) {
+            $options[$case->value] = $case->emoji() . ' ' . $case->label();
+        }
+
+        return $options;
+    }
+
+    /** Подпись для таблицы по значению из БД (без класса — «—»). */
+    public static function displayFor(?string $value): string
+    {
+        $case = $value === null ? null : self::tryFrom($value);
+
+        return $case ? $case->emoji() . ' ' . $case->label() : '—';
+    }
+
     public static function fromEmoji(string $emoji): ?self
     {
         $emoji = self::bare($emoji);

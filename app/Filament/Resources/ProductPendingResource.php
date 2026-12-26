@@ -6,6 +6,7 @@ use App\Filament\Resources\ProductPendingResource\Pages;
 use App\Models\Asset;
 use App\Models\Item;
 use App\Models\ProductPending;
+use Filament\Actions;
 use Filament\Forms;
 use Filament\Schemas\Schema;
 use Filament\Notifications\Notification;
@@ -145,9 +146,9 @@ class ProductPendingResource extends Resource
             ])
             ->defaultSort('occurrences', 'desc')
             ->actions([
-                Tables\Actions\ActionGroup::make([
+                Actions\ActionGroup::make([
                     // Подтвердить предложенный матч
-                    Tables\Actions\Action::make('approve')
+                    Actions\Action::make('approve')
                         ->label('Подтвердить')
                         ->icon('heroicon-o-check')
                         ->color('success')
@@ -158,7 +159,7 @@ class ProductPendingResource extends Resource
                         }),
 
                     // Привязать к расходнику
-                    Tables\Actions\Action::make('link_asset')
+                    Actions\Action::make('link_asset')
                         ->label('Привязать к расходнику')
                         ->icon('heroicon-o-beaker')
                         ->color('info')
@@ -185,7 +186,7 @@ class ProductPendingResource extends Resource
                         }),
 
                     // Привязать к экипировке
-                    Tables\Actions\Action::make('link_item')
+                    Actions\Action::make('link_item')
                         ->label('Привязать к экипировке')
                         ->icon('heroicon-o-shield-check')
                         ->color('info')
@@ -212,7 +213,7 @@ class ProductPendingResource extends Resource
                         }),
 
                     // Отклонить
-                    Tables\Actions\Action::make('reject')
+                    Actions\Action::make('reject')
                         ->label('Отклонить')
                         ->icon('heroicon-o-x-mark')
                         ->color('danger')
@@ -228,7 +229,7 @@ class ProductPendingResource extends Resource
                         }),
 
                     // Удалить
-                    Tables\Actions\Action::make('delete')
+                    Actions\Action::make('delete')
                         ->label('Удалить')
                         ->icon('heroicon-o-trash')
                         ->color('danger')
@@ -242,7 +243,7 @@ class ProductPendingResource extends Resource
                     ->tooltip('Действия'),
             ])
             ->bulkActions([
-                Tables\Actions\BulkAction::make('bulk_link_asset')
+                Actions\BulkAction::make('bulk_link_asset')
                     ->label('→ Расходник')
                     ->icon('heroicon-o-beaker')
                     ->color('info')
@@ -272,7 +273,7 @@ class ProductPendingResource extends Resource
                             ->send();
                     }),
 
-                Tables\Actions\BulkAction::make('bulk_link_item')
+                Actions\BulkAction::make('bulk_link_item')
                     ->label('→ Экипировка')
                     ->icon('heroicon-o-shield-check')
                     ->color('info')
@@ -302,14 +303,14 @@ class ProductPendingResource extends Resource
                             ->send();
                     }),
 
-                Tables\Actions\BulkAction::make('bulk_reject')
+                Actions\BulkAction::make('bulk_reject')
                     ->label('Отклонить')
                     ->icon('heroicon-o-x-mark')
                     ->color('danger')
                     ->requiresConfirmation()
                     ->action(fn ($records) => $records->each->reject(auth()->id())),
 
-                Tables\Actions\DeleteBulkAction::make(),
+                Actions\DeleteBulkAction::make(),
             ]);
     }
 
