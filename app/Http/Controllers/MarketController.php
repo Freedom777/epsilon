@@ -104,10 +104,17 @@ class MarketController extends Controller
     ): array {
         $since = now()->subDays($days);
 
-        $buyPricesAsset  = $this->getAggregatePrices('buy',  'asset_id', $currency, $assetIds, $since);
-        $sellPricesAsset = $this->getAggregatePrices('sell', 'asset_id', $currency, $assetIds, $since);
-        $buyPricesItem   = $this->getAggregatePrices('buy',  'item_id',  $currency, $itemIds,  $since);
-        $sellPricesItem  = $this->getAggregatePrices('sell', 'item_id',  $currency, $itemIds,  $since);
+        // Если задан фильтр только по одному типу (asset_id без item_id или наоборот),
+        // второй тип в ответ не входит
+        $skipAssets = $itemIds !== null && $assetIds === null;
+        $skipItems  = $assetIds !== null && $itemIds === null;
+
+        $none = fn () => collect();
+
+        $buyPricesAsset  = $skipAssets ? $none() : $this->getAggregatePrices('buy',  'asset_id', $currency, $assetIds, $since);
+        $sellPricesAsset = $skipAssets ? $none() : $this->getAggregatePrices('sell', 'asset_id', $currency, $assetIds, $since);
+        $buyPricesItem   = $skipItems  ? $none() : $this->getAggregatePrices('buy',  'item_id',  $currency, $itemIds,  $since);
+        $sellPricesItem  = $skipItems  ? $none() : $this->getAggregatePrices('sell', 'item_id',  $currency, $itemIds,  $since);
 
         $allAssetIds = $buyPricesAsset->keys()->merge($sellPricesAsset->keys())->unique()->values();
         $allItemIds  = $buyPricesItem->keys()->merge($sellPricesItem->keys())->unique()->values();

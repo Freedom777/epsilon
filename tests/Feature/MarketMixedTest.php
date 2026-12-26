@@ -14,6 +14,9 @@ class MarketMixedTest extends TestCase
 {
     use RefreshDatabase;
 
+    /** У Asset/Item нет автоинкремента (id приходит от бота), поэтому в тестах id задаём явно. */
+    private static int $seq = 0;
+
     // =========================================================================
     // Оба типа в одном ответе
     // =========================================================================
@@ -141,6 +144,7 @@ class MarketMixedTest extends TestCase
     private function createAssetEntity(string $title = 'Тестовый расходник'): array
     {
         $asset = Asset::create([
+            'id'               => ++self::$seq,
             'title'            => $title,
             'normalized_title' => mb_strtolower($title),
             'status'           => 'ok',
@@ -182,6 +186,7 @@ class MarketMixedTest extends TestCase
         ?string $grade = null,
     ): array {
         $item = Item::create([
+            'id'               => ++self::$seq,
             'title'            => $title,
             'normalized_title' => mb_strtolower($title),
             'grade'            => $grade,

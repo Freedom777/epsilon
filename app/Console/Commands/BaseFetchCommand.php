@@ -52,8 +52,46 @@ abstract class BaseFetchCommand extends Command
         parent::__construct();
     }
 
+    /**
+     * Файл-стоп: `touch storage/app/fetch.stop` из другого терминала останавливает fetch после текущего ID.
+     * MadelineProto сама перехватывает SIGINT (Ctrl+C), поэтому на сигналы полагаться нельзя.
+     */
+    private function stopFile(): string
+    {
+        return storage_path('app/fetch.stop');
+    }
+
+    private function checkStopFile(): bool
+    {
+        if (!$this->interrupted && is_file($this->stopFile())) {
+            $this->interrupted = true;
+            $this->newLine();
+            $this->warn('Найден файл ' . $this->stopFile() . ' — завершение после текущего ID...');
+        }
+
+        return $this->interrupted;
+    }
+
     private function setupSignalHandlers(): void
     {
+        // Старый стоп-файл от прошлого запуска не должен остановить новый
+        @unlink($this->stopFile());
+
+        // Revolt-обработчик: Madeline держит свой SIGINT-хендлер в цикле событий, pcntl_signal его не перебивает
+        if (class_exists(\Revolt\EventLoop::class) && defined('SIGINT')) {
+            $handler = function () {
+                $this->interrupted = true;
+                $this->newLine();
+                $this->warn('Получен сигнал прерывания. Завершение после текущего ID...');
+            };
+            try {
+                \Revolt\EventLoop::unreference(\Revolt\EventLoop::onSignal(SIGINT, $handler));
+                \Revolt\EventLoop::unreference(\Revolt\EventLoop::onSignal(SIGTERM, $handler));
+            } catch (\Throwable) {
+                // нет поддержки сигналов в этом окружении (например, Windows) — остаётся файл-стоп
+            }
+        }
+
         if (!extension_loaded('pcntl')) {
             return;
         }
@@ -177,7 +215,7 @@ abstract class BaseFetchCommand extends Command
 
         try {
             for ($n = $opts['from']; $n <= $opts['to']; $n++) {
-                if ($this->interrupted) {
+                if ($this->checkStopFile()) {
                     break;
                 }
 
@@ -237,6 +275,7 @@ abstract class BaseFetchCommand extends Command
 
         $bar->finish();
         $this->newLine(2);
+        @unlink($this->stopFile());
 
         if ($this->interrupted) {
             $this->warn('Выполнение прервано пользователем.');
@@ -461,7 +500,7 @@ abstract class BaseFetchCommand extends Command
         $deadline = time() + self::RESPONSE_TIMEOUT;
 
         while (time() < $deadline) {
-            if ($this->interrupted) {
+            if ($this->checkStopFile()) {
                 return null;
             }
 

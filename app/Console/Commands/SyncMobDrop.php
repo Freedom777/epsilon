@@ -124,6 +124,13 @@ class SyncMobDrop extends Command
                             $rev[$kind][$mobId . '|' . $row->id] = [$mobId, (int) $row->id];
                             $revMobs[$mobId] = true;
                         }
+                    } elseif ($m['status'] === 'ambiguous' && $this->claimedTwins($m['ids'] ?? [], (int) $row->id, $fwd[$kind]) !== []) {
+                        // Мобы-«близнецы» (одинаковые название, уровень, локация, напр. Русалка 165/167):
+                        // страница ресурса не различает их, поэтому относим строку к тем, у кого страница моба этот дроп называет
+                        foreach ($this->claimedTwins($m['ids'], (int) $row->id, $fwd[$kind]) as $mobId) {
+                            $rev[$kind][$mobId . '|' . $row->id] = [$mobId, (int) $row->id];
+                            $revMobs[$mobId] = true;
+                        }
                     } else {
                         $problem = true;
                         $key = ($m['status'] === 'ambiguous' ? 'неоднозначный моб: ' : 'моб не найден: ') . $line;
@@ -316,10 +323,22 @@ class SyncMobDrop extends Command
                 return ['status' => 'ok', 'id' => $cands[0]['id']];
             }
 
-            return ['status' => 'ambiguous'];
+            return ['status' => 'ambiguous', 'ids' => array_column($cands, 'id')];
         }
 
         return ['status' => 'missing'];
+    }
+
+    /**
+     * Из мобов-близнецов оставляет тех, у кого на странице моба есть этот ресурс/предмет.
+     *
+     * @param int[]                          $mobIds
+     * @param array<string, array{int,int}>  $fwd    связи, найденные на страницах мобов
+     * @return int[]
+     */
+    private function claimedTwins(array $mobIds, int $targetId, array $fwd): array
+    {
+        return array_values(array_filter($mobIds, fn ($id) => isset($fwd[$id . '|' . $targetId])));
     }
 
     private function sameText(string $a, string $b): bool

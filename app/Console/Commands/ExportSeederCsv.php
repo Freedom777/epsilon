@@ -19,14 +19,14 @@ use Illuminate\Support\Facades\Schema;
  */
 class ExportSeederCsv extends Command
 {
-    protected $signature = 'seeders:export-csv {table : assets или items} {--dry-run : только отчёт, файл не менять}';
-    protected $description = 'Собирает seeders/data/{assets,items}.csv из БД (raw_response из БД)';
+    protected $signature = 'seeders:export-csv {table : assets, items или mobs} {--dry-run : только отчёт, файл не менять}';
+    protected $description = 'Собирает seeders/data/{assets,items,mobs}.csv из БД (raw_response из БД)';
 
     public function handle(): int
     {
         $table = (string) $this->argument('table');
-        if (!in_array($table, ['assets', 'items'], true)) {
-            $this->error('Допустимо: assets, items');
+        if (!in_array($table, ['assets', 'items', 'mobs'], true)) {
+            $this->error('Допустимо: assets, items, mobs');
             return self::FAILURE;
         }
 

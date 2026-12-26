@@ -13,6 +13,9 @@ class MarketItemTest extends TestCase
 {
     use RefreshDatabase;
 
+    /** У Item нет автоинкремента (id приходит от бота), поэтому в тестах id задаём явно. */
+    private static int $seq = 0;
+
     // =========================================================================
     // Структура
     // =========================================================================
@@ -230,6 +233,7 @@ class MarketItemTest extends TestCase
         string  $type  = 'оружие',
     ): array {
         $item = Item::create([
+            'id'               => ++self::$seq,
             'title'            => $title . ($grade ? " [{$grade}]" : ''),
             'normalized_title' => mb_strtolower($title),
             'type'             => $type,

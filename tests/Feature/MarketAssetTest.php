@@ -13,6 +13,9 @@ class MarketAssetTest extends TestCase
 {
     use RefreshDatabase;
 
+    /** У Asset нет автоинкремента (id приходит от бота), поэтому в тестах id задаём явно. */
+    private static int $seq = 0;
+
     // =========================================================================
     // JSON формат
     // =========================================================================
@@ -180,6 +183,8 @@ class MarketAssetTest extends TestCase
 
     public function test_returns_html_when_format_html(): void
     {
+        $this->seedTestData();
+
         $response = $this->get('/api/market?format=html');
         $response->assertStatus(200);
         $this->assertStringContainsString('text/html', $response->headers->get('Content-Type'));
@@ -243,6 +248,7 @@ class MarketAssetTest extends TestCase
     private function createBasicEntities(string $title = 'Тестовый расходник'): array
     {
         $asset = Asset::create([
+            'id'               => ++self::$seq,
             'title'            => $title,
             'normalized_title' => mb_strtolower($title),
             'status'           => 'ok',

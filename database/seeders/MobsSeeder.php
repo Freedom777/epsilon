@@ -18,7 +18,7 @@ class MobsSeeder extends BaseSeeder
 
         foreach ($rows as $row) {
             $id             = (int) trim($row['id']);
-            $locationId     = (int) trim($row['location_id']);
+            $locationId     = (int) trim($row['location_id']) ?: null;
             $title          = trim($row['title']);
             $level          = (int) trim($row['level']);
             $exp            = (int) trim($row['exp']);
@@ -27,8 +27,7 @@ class MobsSeeder extends BaseSeeder
             $rawResponse    = trim($row['raw_response']);
 
             if ($id) {
-                Mob::create([
-                    'id'            => $id,
+                Mob::updateOrCreate(['id' => $id], [
                     'location_id'   => $locationId,
                     'title'         => $title,
                     'level'         => $level,
@@ -41,6 +40,6 @@ class MobsSeeder extends BaseSeeder
             }
         }
 
-        $this->command->info("  Добавлено: {$imported}");
+        $this->command->info("  Добавлено или обновлено: {$imported}");
     }
 }

@@ -24,5 +24,8 @@
         <env name="PRICE_ANOMALY_THRESHOLD" value="50"/>
         <env name="PRICE_ANOMALY_DAYS" value="7"/>
         <env name="FETCH_DAYS" value="30"/>
+        <env name="PARSER_OUTPUT_DAYS" value="30"/>
+        <env name="PARSER_ANOMALY_THRESHOLD" value="50"/>
+        <env name="PARSER_ANOMALY_DAYS" value="7"/>
     </php>
 </phpunit>

@@ -19,9 +19,10 @@ class DatabaseSeeder extends Seeder
      * cities.csv
      * items.csv
      * locations.csv
-     * mob_drop_assets.csv
-     * mob_drop_items.csv
      * mobs.csv
+     *
+     * Связи дропа (mob_drop_assets / mob_drop_items) в CSV не хранятся: их строит команда
+     * mobs:sync-drop из raw_response мобов, ресурсов и предметов (вызывается ниже, после всех сидеров).
      * users.csv
  */
 
@@ -41,8 +42,15 @@ class DatabaseSeeder extends Seeder
             MobsSeeder::class,
             TgUsersSeeder::class,       // 706 пользователей
             // InitialPricesSeeder::class, // базовая линия цен для детектора аномалий
-            LinkTablesSeeder::class,    // таблицы связей (дроп предметов и ресурсов с мобов)
             CraftRecipesSeeder::class, // Рецепты
         ]);
+
+        // Связи «моб ↔ ресурс/предмет» — из raw_response (взамен старого LinkTablesSeeder с CSV)
+        // $this->command есть только при запуске из консоли; из кода (тесты, tinker) вызываем через фасад
+        if ($this->command) {
+            $this->command->call('mobs:sync-drop');
+        } else {
+            \Illuminate\Support\Facades\Artisan::call('mobs:sync-drop');
+        }
     }
 }
