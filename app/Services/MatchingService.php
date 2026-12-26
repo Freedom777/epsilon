@@ -346,15 +346,9 @@ class MatchingService
             return '';
         }
 
-        // Книги: римская метка — уровень, а не грейд; нормализуем так же, как в базе
-        if (Normalizer::isLevelBook($title)) {
-            return Normalizer::resource($title);
-        }
-
-        $title = preg_replace('/\s*\[Ивент]\s*|\s*\[[IVX+]+]\s*/u', '', $title) ?? $title;
-        $title = preg_replace('/[^\x{0400}-\x{04FF}0-9a-zA-Z%+\- ]/u', '', $title) ?? $title;
-
-        return mb_strtolower(trim(preg_replace('/\s+/', ' ', $title) ?? $title));
+        // Единая нормализация с базой (assets/items.normalized_title считаются тем же методом):
+        // метка грейда заменяется пробелом, у книг римская метка (уровень) остаётся
+        return Normalizer::resource($title);
     }
 
     private function loadIndexes(): void
