@@ -16,6 +16,7 @@ class GenerateCraftHtml extends Command
         'III'  => ['label' => 'Грейд III', 'icon' => '🟣'],
         'III+' => ['label' => 'Грейд III+','icon' => '🟡'],
         'IV'   => ['label' => 'Грейд IV',  'icon' => '🔴'],
+        'IV+'  => ['label' => 'Грейд IV+', 'icon' => '🟠'],
     ];
 
     public function handle(): int
