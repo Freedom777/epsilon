@@ -16,6 +16,7 @@ class AssetsSeeder extends BaseSeeder
 
         $rows = $this->readCsv($this->assetsFile);
         $imported = 0;
+        $skipped  = 0;
         foreach ($rows as $row) {
             $id                 = (int) trim($row['id']);
             $title              = trim($row['title']);
@@ -33,8 +34,9 @@ class AssetsSeeder extends BaseSeeder
             $rawResponse        = trim($row['raw_response']);
 
             if ($id) {
-                Asset::create([
-                    'id'                => $id,
+                // Только добавляем недостающее: существующие записи обновляет бот (fetch / --process-only),
+                // а CSV может отставать от сервера
+                $asset = Asset::firstOrCreate(['id' => $id], [
                     'title'             => $title,
                     'normalized_title'  => $normalizedTitle,
                     'type'              => $type,
@@ -48,10 +50,10 @@ class AssetsSeeder extends BaseSeeder
                     'description'       => $description,
                     'raw_response'      => $rawResponse,
                 ]);
-                $imported++;
+                $asset->wasRecentlyCreated ? $imported++ : $skipped++;
             }
         }
 
-        $this->command->info("  Добавлено: {$imported}");
+        $this->command->info("  Добавлено: {$imported}, уже было (не тронуто): {$skipped}");
     }
 }
