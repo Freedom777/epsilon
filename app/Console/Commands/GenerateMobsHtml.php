@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Asset;
+use App\Models\Item;
 use App\Models\Mob;
 use App\Models\MobDropIndex;
 use Illuminate\Console\Command;
@@ -37,8 +39,8 @@ class GenerateMobsHtml extends Command
         MobDropIndex::truncate();
 
         $mobs = Mob::where('status', 'ok')
-            ->whereHas('dropAssets')
-            ->with('dropAssets')
+            ->where(fn ($q) => $q->whereHas('dropAssets')->orWhereHas('dropItems'))
+            ->with(['dropAssets', 'dropItems'])
             ->get();
 
         $bar = $this->output->createProgressBar($mobs->count());
@@ -60,9 +62,27 @@ class GenerateMobsHtml extends Command
                 'mob_id'     => $mob->id,
                 'asset_id'   => $asset->id,
                 'drop_text'  => $asset->title,
-                'normalized' => $asset->normalized_title ?? mb_strtolower($asset->title),
+                'normalized' => $this->normOf($asset),
             ]);
         }
+
+        // Экипировка: asset_id остаётся NULL, поиск идёт по drop_text / normalized
+        foreach ($mob->dropItems as $item) {
+            MobDropIndex::create([
+                'mob_id'     => $mob->id,
+                'asset_id'   => null,
+                'drop_text'  => $item->title,
+                'normalized' => $this->normOf($item),
+            ]);
+        }
+    }
+
+    /**
+     * Ключ дропа: должен совпадать в индексе поиска и в data-norm у <li> на странице.
+     */
+    private function normOf(Asset|Item $drop): string
+    {
+        return $drop->normalized_title ?? mb_strtolower($drop->title);
     }
 
     private function renderHtml(): string
@@ -74,10 +94,8 @@ class GenerateMobsHtml extends Command
 
         $rows = '';
         foreach ($mobs as $mob) {
-            $dropAssetHtml = $this->renderDrop($mob->drop_asset, 'Дроп ресурсов');
-            $dropItemHtml  = $mob->drop_item
-                ? $this->renderDrop($mob->drop_item, 'Дроп предметов')
-                : '';
+            $dropAssetHtml = $this->renderDrop($mob->dropAssets, 'Дроп ресурсов');
+            $dropItemHtml  = $this->renderDrop($mob->dropItems, 'Дроп экипировки');
 
             $dropHtml = '';
             if ($dropAssetHtml || $dropItemHtml) {
@@ -104,16 +122,15 @@ HTML;
         return $this->htmlTemplate($rows);
     }
 
-    private function renderDrop(?array $items, string $title): string
+    private function renderDrop($drops, string $title): string
     {
-        if (empty($items)) {
+        if ($drops->isEmpty()) {
             return '';
         }
 
-        $list = implode('', array_map(
-            fn($item) => '<li>' . $this->e($item) . '</li>',
-            $items
-        ));
+        $list = $drops->map(
+            fn ($d) => '<li data-norm="' . $this->e($this->normOf($d)) . '">' . $this->e($d->title) . '</li>'
+        )->implode('');
 
         return <<<HTML
         <div class="drop-group">
@@ -258,8 +275,7 @@ HTML;
             const drops = row.querySelectorAll('.drop-list li');
             let found = false;
             drops.forEach(li => {
-                const txt = li.textContent.toLowerCase();
-                if (txt.includes(normalized)) {
+                if (li.dataset.norm === normalized) {
                     li.classList.add('highlight');
                     found = true;
                 } else {
