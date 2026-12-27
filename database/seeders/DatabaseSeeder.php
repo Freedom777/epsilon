@@ -42,15 +42,17 @@ class DatabaseSeeder extends Seeder
             MobsSeeder::class,
             TgUsersSeeder::class,       // 706 пользователей
             // InitialPricesSeeder::class, // базовая линия цен для детектора аномалий
-            CraftRecipesSeeder::class, // Рецепты
         ]);
 
-        // Связи «моб ↔ ресурс/предмет» — из raw_response (взамен старого LinkTablesSeeder с CSV)
-        // $this->command есть только при запуске из консоли; из кода (тесты, tinker) вызываем через фасад
-        if ($this->command) {
-            $this->command->call('mobs:sync-drop');
-        } else {
-            \Illuminate\Support\Facades\Artisan::call('mobs:sync-drop');
+        // Производные данные — из raw_response: связи «моб ↔ ресурс/предмет» и рецепты крафта
+        // (взамен старых LinkTablesSeeder и CraftRecipesSeeder с CSV)
+        foreach (['mobs:sync-drop', 'craft:sync'] as $command) {
+            // $this->command есть только при запуске из консоли; из кода (тесты, tinker) вызываем через фасад
+            if ($this->command) {
+                $this->command->call($command);
+            } else {
+                \Illuminate\Support\Facades\Artisan::call($command);
+            }
         }
     }
 }

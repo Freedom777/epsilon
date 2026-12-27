@@ -11,7 +11,12 @@ abstract class BaseSeeder extends Seeder
     // Хелперы
     // -------------------------------------------------------------------------
 
-    protected function readCsv(string $relativePath): array
+    /**
+     * @param bool $padShortRows дополнить короткие строки пустыми значениями (для CSV, где в конец заголовка
+     *                      добавлена новая необязательная колонка, а старые строки не переписывались).
+     *                      По умолчанию строки с неверным числом полей пропускаются.
+     */
+    protected function readCsv(string $relativePath, bool $padShortRows = false): array
     {
         $path = base_path($relativePath);
 
@@ -28,6 +33,9 @@ abstract class BaseSeeder extends Seeder
             if ($headers === null) {
                 $headers = array_map('trim', $line);
                 continue;
+            }
+            if ($padShortRows && count($line) < count($headers)) {
+                $line = array_pad($line, count($headers), '');
             }
             if (count($line) === count($headers)) {
                 $line = array_map(

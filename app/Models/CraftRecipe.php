@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CraftRecipe extends Model
@@ -11,9 +12,10 @@ class CraftRecipe extends Model
     protected $fillable = [
         'item_id',
         'asset_id',
-        'npc_id',
+        'craft_skill',
         'craft_level',
         'energy_cost',
+        'gold_cost',
     ];
 
     public function item(): BelongsTo
@@ -26,9 +28,10 @@ class CraftRecipe extends Model
         return $this->belongsTo(Asset::class);
     }
 
-    public function npc(): BelongsTo
+    /** Все NPC, которые крафтят по этому рецепту. */
+    public function npcs(): BelongsToMany
     {
-        return $this->belongsTo(Npc::class);
+        return $this->belongsToMany(Npc::class, 'craft_recipe_npc');
     }
 
     public function components(): HasMany
@@ -52,5 +55,13 @@ class CraftRecipe extends Model
     public function isAsset(): bool
     {
         return $this->asset_id !== null;
+    }
+
+    /** «Алхимия: Мастер 1» / «Мастер 1» / «Алхимия» / null */
+    public function skillLabel(): ?string
+    {
+        $parts = array_filter([$this->craft_skill, $this->craft_level]);
+
+        return $parts === [] ? null : implode(': ', $parts);
     }
 }

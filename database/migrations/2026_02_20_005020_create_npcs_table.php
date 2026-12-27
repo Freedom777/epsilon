@@ -13,6 +13,7 @@ return new class extends Migration
             $table->foreignId('city_id')->nullable()->constrained('cities')->cascadeOnUpdate()->nullOnDelete();
             $table->string('title')->nullable();
             $table->string('normalized_title')->nullable();
+            $table->boolean('is_event')->default(false); // ивентовый NPC: в игре появляется только на время ивентов
             $table->timestamps();
             $table->text('description')->nullable();
         });

@@ -22,7 +22,7 @@ class GenerateCraftHtml extends Command
     {
         $this->info('Генерация HTML крафта...');
 
-        $recipes = CraftRecipe::with(['item', 'asset', 'npc.city', 'components.asset'])
+        $recipes = CraftRecipe::with(['item', 'asset', 'npcs.city', 'components.asset'])
             ->get();
 
         $html = $this->renderHtml($recipes);
@@ -105,7 +105,7 @@ class GenerateCraftHtml extends Command
                 . "<th>📊 Уровень</th>"
                 . "<th>🔋</th>"
                 . "<th>📦 Компоненты</th>"
-                . "</tr></thead><tbody>{$rows}</tbody></table></div>"
+                . "</tr></thead>{$rows}</table></div>"
                 . "</div>";
         }
 
@@ -120,6 +120,10 @@ class GenerateCraftHtml extends Command
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Крафт — Epsilion War</title>
     <link rel="stylesheet" href="/css/epsilon.css">
+    <style>
+        .craft-table td { vertical-align: top; }
+        .craft-table tbody.recipe { border-top: 2px solid rgba(128, 128, 128, .35); }
+    </style>
 </head>
 <body>
 
@@ -183,10 +187,11 @@ class GenerateCraftHtml extends Command
         document.querySelectorAll('.tab-content').forEach(tab => {
             let tabHasVisible = false;
 
-            tab.querySelectorAll('tbody tr').forEach(row => {
+            tab.querySelectorAll('tbody.recipe').forEach(row => {
                 const text = row.dataset.search || '';
                 const match = text.includes(q);
                 row.classList.toggle('hidden', !match);
+                row.style.display = match ? '' : 'none';
 
                 // Подсветка компонентов
                 row.querySelectorAll('.comp-list li').forEach(li => {
@@ -212,7 +217,7 @@ class GenerateCraftHtml extends Command
             const tabId = btn.dataset.tab;
             const tab = document.getElementById(tabId);
             if (!tab) return;
-            const hasVisible = tab.querySelector('tbody tr:not(.hidden)');
+            const hasVisible = tab.querySelector('tbody.recipe:not(.hidden)');
             btn.classList.toggle('tab-has-results', !!hasVisible);
         });
 
@@ -223,8 +228,9 @@ class GenerateCraftHtml extends Command
         searchInput.value = '';
         clearBtn.style.display = 'none';
 
-        document.querySelectorAll('tbody tr').forEach(row => {
+        document.querySelectorAll('tbody.recipe').forEach(row => {
             row.classList.remove('hidden');
+            row.style.display = '';
             row.querySelectorAll('.comp-list li').forEach(li => li.classList.remove('highlight'));
         });
         document.querySelectorAll('.tab').forEach(btn => btn.classList.remove('tab-has-results'));
@@ -235,7 +241,7 @@ class GenerateCraftHtml extends Command
     function updateNoResults() {
         const activeTab = document.querySelector('.tab-content.active');
         if (!activeTab) { noResults.style.display = 'none'; return; }
-        const visible = activeTab.querySelectorAll('tbody tr:not(.hidden)').length;
+        const visible = activeTab.querySelectorAll('tbody.recipe:not(.hidden)').length;
         noResults.style.display = visible === 0 ? 'block' : 'none';
     }
 
@@ -255,27 +261,44 @@ HTML;
     {
         $product = $recipe->item ?? $recipe->asset;
         $title   = $this->e($product?->title ?? '—');
-        $city = $recipe->npc?->city?->title
-            ? $this->e($recipe->npc->city->title)
-            : '<span class="text-muted">—</span>';
-        $npc = $recipe->npc
-            ? $this->e($recipe->npc->title)
-            : '<span class="text-muted">—</span>';
-        $level   = $recipe->craft_level ? $this->e($recipe->craft_level) : '—';
+
+        // Все NPC, которые крафтят этот рецепт: один рецепт = одна строка таблицы
+        $npcs   = $recipe->npcs->sortBy('normalized_title');
+        $dash   = '<span class="text-muted">—</span>';
+
+        // Каждый NPC — своя строка таблицы: город стоит напротив своего NPC
+        $npcRows = [];
+        foreach ($npcs as $n) {
+            $mark = $n->is_event ? ' <span title="Ивентовый NPC">🎠</span>' : '';
+            $npcRows[] = [
+                'npc'  => $this->e($n->title) . $mark,
+                'city' => $n->city?->title ? $this->e($n->city->title) : $dash,
+            ];
+        }
+        if ($npcRows === []) {
+            $npcRows[] = ['npc' => $dash, 'city' => $dash];
+        }
+        $span = count($npcRows);
+
+        $level   = $recipe->skillLabel() ? $this->e($recipe->skillLabel()) : '—';
         $energy  = $recipe->energy_cost ? "{$recipe->energy_cost} 🔋" : '—';
 
         // Компоненты
         $compHtml = '';
-        if ($recipe->components->isNotEmpty()) {
+        if ($recipe->components->isNotEmpty() || $recipe->gold_cost) {
             $items = '';
             foreach ($recipe->components as $comp) {
                 $compName = $this->e($comp->asset?->title ?? '—');
                 $items   .= "<li>{$compName} <span class=\"comp-qty\">×{$comp->quantity}</span></li>";
             }
+            if ($recipe->gold_cost) {
+                $items .= "<li>💰 Золото <span class=\"comp-qty\">×{$recipe->gold_cost}</span></li>";
+            }
+            $compCount = $recipe->components->count() + ($recipe->gold_cost ? 1 : 0);
 
             $compHtml = <<<HTML
                 <details class="drop-details">
-                    <summary>{$recipe->components->count()} компонентов</summary>
+                    <summary>{$compCount} компонентов</summary>
                     <ul class="comp-list">{$items}</ul>
                 </details>
 HTML;
@@ -283,22 +306,33 @@ HTML;
 
         // data-search для JS-фильтра
         $searchParts = [mb_strtolower($product?->title ?? '')];
+        foreach ($npcs as $n) {
+            $searchParts[] = mb_strtolower($n->title ?? '');
+            $searchParts[] = mb_strtolower($n->city?->title ?? '');
+        }
         foreach ($recipe->components as $comp) {
             $searchParts[] = mb_strtolower($comp->asset?->title ?? '');
         }
         $searchData = $this->e(implode(' ', $searchParts));
         $titleData  = $this->e(mb_strtolower($product?->title ?? ''));
 
-        return <<<HTML
-            <tr data-search="{$searchData}" data-title="{$titleData}">
-                <td class="td-title">{$title}</td>
-                <td class="td-city">{$city}</td>
-                <td class="td-npc">{$npc}</td>
-                <td class="td-craft-level">{$level}</td>
-                <td class="td-energy">{$energy}</td>
-                <td class="td-components">{$compHtml}</td>
-            </tr>
-HTML;
+        // Один рецепт = один <tbody>: первая строка несёт общие ячейки (rowspan), остальные — только город и NPC
+        $trs = '';
+        foreach ($npcRows as $i => $r) {
+            $trs .= '<tr>';
+            if ($i === 0) {
+                $trs .= "<td class=\"td-title\" rowspan=\"{$span}\">{$title}</td>";
+            }
+            $trs .= "<td class=\"td-city\">{$r['city']}</td><td class=\"td-npc\">{$r['npc']}</td>";
+            if ($i === 0) {
+                $trs .= "<td class=\"td-craft-level\" rowspan=\"{$span}\">{$level}</td>"
+                    . "<td class=\"td-energy\" rowspan=\"{$span}\">{$energy}</td>"
+                    . "<td class=\"td-components\" rowspan=\"{$span}\">{$compHtml}</td>";
+            }
+            $trs .= '</tr>';
+        }
+
+        return "<tbody class=\"recipe\" data-search=\"{$searchData}\" data-title=\"{$titleData}\">{$trs}</tbody>";
     }
 
     private function e(?string $str): string
