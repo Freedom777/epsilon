@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Enums\MainStatusEnum;
 use App\Models\Item;
+use App\Support\Normalizer;
 
 class ItemsSeeder extends BaseSeeder
 {
@@ -19,7 +20,8 @@ class ItemsSeeder extends BaseSeeder
         foreach ($rows as $row) {
             $id                 = (int) trim($row['id']);
             $title              = trim($row['title']);
-            $normalizedTitle    = trim($row['normalized_title']) ?: null;
+            // normalized_title в CSV не хранится: считается из title тем же правилом, что и в боевом матчинге
+            $normalizedTitle    = Normalizer::resource($title) ?: null;
             $type               = trim($row['type']) ?: null;
             $subtype            = trim($row['subtype']) ?: null;
             $grade              = trim($row['grade']) ?: null;

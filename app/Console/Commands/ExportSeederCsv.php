@@ -48,13 +48,19 @@ class ExportSeederCsv extends Command
             $old[(int) $row[$idIdx]] = array_combine($oldHeader, $row);
         }
 
+        // Производные колонки в CSV не хранятся: сидеры считают их сами (normalized_title у assets/items)
+        $derived = in_array($table, ['assets', 'items'], true) ? ['normalized_title'] : [];
+        if ($derived && array_intersect($derived, $oldHeader)) {
+            $this->line('Колонки уберутся из CSV (считаются в сидере): ' . implode(', ', array_intersect($derived, $oldHeader)));
+        }
+
         // Новые колонки таблицы, которых ещё нет в CSV, вставляем в заголовок на то же место, что и в БД
-        $header  = $oldHeader;
+        $header  = array_values(array_diff($oldHeader, $derived));
         $newCols = [];
         $dbCols  = Schema::getColumnListing($table);
         foreach ($dbCols as $i => $col) {
             // status, created_at, updated_at в CSV не хранятся (сидеры ставят их сами)
-            if (in_array($col, ['status', 'created_at', 'updated_at'], true) || in_array($col, $header, true)) {
+            if (in_array($col, ['status', 'created_at', 'updated_at'], true) || in_array($col, $derived, true) || in_array($col, $header, true)) {
                 continue;
             }
             $prev = $i > 0 ? array_search($dbCols[$i - 1], $header, true) : false;
