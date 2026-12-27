@@ -15,6 +15,7 @@ class MobsSeeder extends BaseSeeder
 
         $rows = $this->readCsv($this->mobsFile);
         $imported = 0;
+        $skipped  = 0;
 
         foreach ($rows as $row) {
             $id             = (int) trim($row['id']);
@@ -27,7 +28,9 @@ class MobsSeeder extends BaseSeeder
             $rawResponse    = trim($row['raw_response']);
 
             if ($id) {
-                Mob::updateOrCreate(['id' => $id], [
+                // Только добавляем недостающее: существующие записи обновляет бот (mobs:fetch / --process-only),
+                // а CSV может отставать от сервера
+                $mob = Mob::firstOrCreate(['id' => $id], [
                     'location_id'   => $locationId,
                     'title'         => $title,
                     'level'         => $level,
@@ -36,10 +39,10 @@ class MobsSeeder extends BaseSeeder
                     'status'        => $status,
                     'raw_response'  => $rawResponse,
                 ]);
-                $imported++;
+                $mob->wasRecentlyCreated ? $imported++ : $skipped++;
             }
         }
 
-        $this->command->info("  Добавлено или обновлено: {$imported}");
+        $this->command->info("  Добавлено: {$imported}, уже было (не тронуто): {$skipped}");
     }
 }

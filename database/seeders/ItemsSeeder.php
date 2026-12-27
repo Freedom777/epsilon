@@ -16,6 +16,7 @@ class ItemsSeeder extends BaseSeeder
 
         $rows = $this->readCsv($this->itemsFile);
         $imported = 0;
+        $skipped  = 0;
 
         foreach ($rows as $row) {
             $id                 = (int) trim($row['id']);
@@ -38,8 +39,9 @@ class ItemsSeeder extends BaseSeeder
             $rawResponse        = trim($row['raw_response']);
 
             if ($id) {
-                Item::create([
-                    'id'                => $id,
+                // Только добавляем недостающее: существующие записи обновляет бот (fetch / --process-only),
+                // а CSV может отставать от сервера
+                $item = Item::firstOrCreate(['id' => $id], [
                     'title'             => $title,
                     'normalized_title'  => $normalizedTitle,
                     'type'              => $type,
@@ -57,10 +59,10 @@ class ItemsSeeder extends BaseSeeder
                     'description'       => $description,
                     'raw_response'      => $rawResponse,
                 ]);
-                $imported++;
+                $item->wasRecentlyCreated ? $imported++ : $skipped++;
             }
         }
 
-        $this->command->info("  Добавлено: {$imported}");
+        $this->command->info("  Добавлено: {$imported}, уже было (не тронуто): {$skipped}");
     }
 }
