@@ -21,6 +21,11 @@ class FetchAssets extends BaseFetchCommand
 
     protected function beforeSave(Model $row, array $data): array
     {
+        // Ивентовый тип (type задаётся при сидировании, из ответа бота не выводится) => ресурс ивентовый
+        if ($row->type === 'ивент') {
+            $data['is_event'] = true;
+        }
+
         return $this->withResourceNormalizedTitle($row, $data);
     }
 
@@ -94,8 +99,21 @@ class FetchAssets extends BaseFetchCommand
             'grade'       => !Normalizer::isLevelBook($title) && preg_match('/\[(I{1,3}\+?|IV\+?)]/u', $title, $m) ? $m[1] : null,
             'hero_class'  => HeroClass::fromAssetTitle($title)?->value,
             'is_personal' => str_contains($text, 'Предмет нельзя передать'),
-            'is_event'    => (bool) preg_match('/\[Ивент]/iu', $title),
+            'is_event'    => $this->isEvent($text),
         ];
+    }
+
+    /**
+     * Ивентовый ресурс, если в ответе бота:
+     *  - есть тег [Ивент] (в названии или в содержимом сундука — сундуки с ивентовыми наградами тоже ивентовые);
+     *  - категория ресурса «Ивентовые» (строго в строке «Категория ресурса:», а не в описании «не действует на ивентовых монстров»);
+     *  - крафтится у NPC «Хранитель ивентов».
+     */
+    private function isEvent(string $text): bool
+    {
+        return (bool) preg_match('/\[Ивент]/iu', $text)
+            || (bool) preg_match('/^Категория ресурса:[^\n]*Ивентовые/mu', $text)
+            || str_contains($text, 'Хранитель ивентов');
     }
 
     private function isFooterStart(string $line): bool
