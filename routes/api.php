@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\MarketController;
+use App\Http\Controllers\MobController;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Route;
 
@@ -56,7 +57,10 @@ Route::withoutMiddleware(ValidateCsrfToken::class)
     });
 
 
-Route::get('/mobs/search', function () {
+// Бестиарий порциями (mobs.html без данных, всё подгружается отсюда); лимит — 60 запросов в минуту с IP
+Route::middleware('throttle:60,1')->get('/mobs', [MobController::class, 'index']);
+
+Route::middleware('throttle:60,1')->get('/mobs/search', function () {
     $q = request()->string('q')->trim()->lower()->toString();
 
     if (mb_strlen($q) < 4) {
