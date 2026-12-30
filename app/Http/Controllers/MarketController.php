@@ -9,6 +9,7 @@ use App\Models\PriceReference;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class MarketController extends Controller
@@ -58,6 +59,10 @@ class MarketController extends Controller
      *   ?type=зелье                — фильтр по типу (для json)
      *   ?tab=зелье                 — активная вкладка (для html)
      *   ?days=30                   — за сколько дней (default: 30)
+     *   ?limit=50&offset=0         — постраничная выдача (максимум 50 за запрос)
+     *
+     * meta.total — всего товаров по запросу (не в текущей порции), meta.has_more — есть ли следующая.
+     * Данные без фильтров asset_id/item_id берутся из кэша снимка рынка (обновляет market:generate, не дольше 10 минут при пересчёте по запросу).
      */
     public function index(Request $request): JsonResponse|Response
     {
@@ -69,11 +74,21 @@ class MarketController extends Controller
         $assetIds = $this->parseIdList($request->string('asset_id')->value());
         $itemIds  = $this->parseIdList($request->string('item_id')->value());
 
-        $data = $this->buildMarketData($currency, $assetIds, $itemIds, $days);
+        $limit  = min(max($request->integer('limit', self::ROWS_MAX_LIMIT), 1), self::ROWS_MAX_LIMIT);
+        $offset = max($request->integer('offset', 0), 0);
+
+        // Расчёт цен дорогой, а постраничные запросы идут подряд, поэтому результат кэшируется.
+        $data = ($assetIds === null && $itemIds === null)
+            ? $this->cachedSnapshot($currency, $days)['data']
+            : Cache::remember(
+                $this->queryKey($currency, $assetIds, $itemIds, $days),
+                self::CACHE_QUERY_SECONDS,
+                fn () => $this->buildMarketData($currency, $assetIds, $itemIds, $days)
+            );
 
         if ($format === 'html') {
             $activeTab = $request->string('tab')->value() ?: null;
-            return response($this->renderHtml($data, $currency, $days, $activeTab))
+            return response($this->renderHtml(array_slice($data, $offset, $limit), $currency, $days, $activeTab))
                 ->header('Content-Type', 'text/html; charset=utf-8');
         }
 
@@ -81,14 +96,20 @@ class MarketController extends Controller
             $data = array_values(array_filter($data, fn($row) => $row['type'] === $typeFilter));
         }
 
+        $total = count($data);
+        $slice = array_slice($data, $offset, $limit);
+
         return response()->json([
             'meta' => [
                 'days'      => $days,
                 'currency'  => $currency ?? 'all',
-                'total'     => count($data),
+                'total'     => $total,
+                'offset'    => $offset,
+                'limit'     => $limit,
+                'has_more'  => $slice !== [] && $offset + count($slice) < $total,
                 'generated' => now()->toIso8601String(),
             ],
-            'data' => $data,
+            'data' => $slice,
         ]);
     }
 
@@ -607,6 +628,143 @@ HTML;
         });
 
         return response()->json(['data' => $data]);
+    }
+
+    // =========================================================================
+    // Порционная выдача для market.html (страница без данных)
+    // =========================================================================
+
+    private const ROWS_MAX_LIMIT = 50;
+    private const CACHE_ON_DEMAND_SECONDS = 600;
+    private const CACHE_QUERY_SECONDS = 120;
+
+    /**
+     * GET /api/market/rows
+     *
+     * Параметры:
+     *   ?tab=зелье       — вкладка (тип товара); пусто или неизвестная — первая доступная
+     *   ?offset=0         — сколько строк пропустить
+     *   ?limit=30         — размер порции (максимум 50)
+     *
+     *   ?currency=gold|cookie, ?days=7 — только для уже прогретых снимков: php artisan market:generate --days=7 --currency=gold.
+     *                     Если такого снимка нет, выдаётся снимок по умолчанию (config parser.output.days, все валюты);
+     *                     точные значения видны в meta. Так произвольные параметры не заставят сервер считать цены.
+     *
+     * В ответе data — готовые строки <tr> (экранированные на сервере).
+     */
+    public function rows(Request $request): JsonResponse
+    {
+        [$currency, $days] = $this->resolveWarmedParams($request);
+        $limit  = min(max($request->integer('limit', self::ROWS_MAX_LIMIT), 1), self::ROWS_MAX_LIMIT);
+        $offset = max($request->integer('offset', 0), 0);
+
+        $snapshot = $this->cachedSnapshot($currency, $days);
+
+        $grouped = [];
+        foreach ($snapshot['data'] as $row) {
+            $type = $row['type'] ?? 'прочее';
+            if (!isset(self::TAB_CONFIG[$type])) {
+                $type = 'прочее';
+            }
+            $grouped[$type][] = $row;
+        }
+
+        $tabs = [];
+        foreach (self::TAB_CONFIG as $type => $cfg) {
+            if (isset($grouped[$type])) {
+                $tabs[] = ['key' => $type, 'label' => $cfg['label'], 'icon' => $cfg['icon'], 'total' => count($grouped[$type])];
+            }
+        }
+
+        $keys = array_column($tabs, 'key');
+        $tab  = (string) $request->query('tab', '');
+        if (!in_array($tab, $keys, true)) {
+            $tab = $keys[0] ?? '';
+        }
+
+        $list  = $grouped[$tab] ?? [];
+        $slice = array_slice($list, $offset, $limit);
+
+        return response()->json([
+            'data'     => array_map(fn (array $item) => $this->renderRowHtml($item), $slice),
+            'tab'      => $tab,
+            'tabs'     => $tabs,
+            'offset'   => $offset,
+            'total'    => count($list),
+            'has_more' => $slice !== [] && $offset + count($slice) < count($list),
+            'meta'     => ['days' => $days, 'currency' => $currency ?? 'all', 'generated' => $snapshot['generated_at']],
+        ]);
+    }
+
+    /**
+     * Параметры снимка для /api/market/rows: запрошенные currency/days — только если такой снимок уже в кэше
+     * (прогрет market:generate --days=... --currency=...), иначе значения по умолчанию.
+     *
+     * @return array{0: ?string, 1: int}
+     */
+    private function resolveWarmedParams(Request $request): array
+    {
+        $defaultDays = (int) config('parser.output.days', 3);
+
+        $currency = $request->string('currency')->value();
+        $currency = in_array($currency, ['gold', 'cookie'], true) ? $currency : null;
+        $days     = $request->integer('days', $defaultDays);
+
+        $isDefault = $currency === null && $days === $defaultDays;
+
+        if (!$isDefault && Cache::has($this->snapshotKey($currency, $days))) {
+            return [$currency, $days];
+        }
+
+        return [null, $defaultDays];
+    }
+
+    /** Пересчитать снимок рынка и положить в кэш на сутки (вызывает market:generate). */
+    public function refreshSnapshot(?string $currency, int $days): array
+    {
+        $snapshot = $this->makeSnapshot($currency, $days);
+        Cache::put($this->snapshotKey($currency, $days), $snapshot, now()->addDay());
+
+        return $snapshot;
+    }
+
+    private function cachedSnapshot(?string $currency, int $days): array
+    {
+        return Cache::remember(
+            $this->snapshotKey($currency, $days),
+            self::CACHE_ON_DEMAND_SECONDS,
+            fn () => $this->makeSnapshot($currency, $days)
+        );
+    }
+
+    private function queryKey(?string $currency, ?array $assetIds, ?array $itemIds, int $days): string
+    {
+        return 'market_query:' . md5(json_encode([$currency, $assetIds, $itemIds, $days]));
+    }
+
+    private function snapshotKey(?string $currency, int $days): string
+    {
+        return 'market_snapshot:' . ($currency ?? 'all') . ':' . $days;
+    }
+
+    private function makeSnapshot(?string $currency, int $days): array
+    {
+        return [
+            'data'         => $this->buildMarketData($currency, null, null, $days),
+            'generated_at' => now()->format('d.m.Y H:i'),
+        ];
+    }
+
+    private function renderRowHtml(array $item): string
+    {
+        $desc     = !empty($item['description']) ? ' title="' . e(strip_tags($item['description'])) . '"' : '';
+        $name     = "<span{$desc}>" . e($item['product_name']) . '</span>';
+        $idAttr   = $item['asset_id'] ? 'asset_id' : 'item_id';
+        $idVal    = $item['asset_id'] ?: $item['item_id'];
+        $buyCell  = $this->formatPriceCell($item['buy'],  $idAttr, $idVal, 'buy',  $item['ref_buy_avg'] ?? null);
+        $sellCell = $this->formatPriceCell($item['sell'], $idAttr, $idVal, 'sell', $item['ref_sell_avg'] ?? null);
+
+        return "<tr><td>{$name}</td>{$buyCell}{$sellCell}</tr>";
     }
 
     // =========================================================================

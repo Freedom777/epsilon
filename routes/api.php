@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\CraftController;
 use App\Http\Controllers\MarketController;
 use App\Http\Controllers\MobController;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
@@ -18,6 +19,8 @@ use Illuminate\Support\Facades\Route;
 |     currency=gold|cookie  Фильтр по валюте (по умолчанию: все)
 |     product_id=1,2,3      Фильтр по ID товаров через запятую
 |     days=30               За сколько дней (по умолчанию: 30)
+|     limit=50&offset=0     Постраничная выдача (максимум 50 за запрос);
+|                           meta.total — всего по запросу, meta.has_more — есть ли следующая порция
 |
 | Примеры:
 |   /api/market
@@ -27,7 +30,11 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-Route::get('/market', [MarketController::class, 'index']);
+// Полный JSON рынка (публичное API): тяжёлый запрос, поэтому лимит жёстче
+Route::middleware('throttle:20,1')->get('/market', [MarketController::class, 'index']);
+
+// Рынок порциями (market.html без данных): вкладки по типу, offset/limit, готовые строки таблицы
+Route::middleware('throttle:60,1')->get('/market/rows', [MarketController::class, 'rows']);
 
 Route::withoutMiddleware(ValidateCsrfToken::class)
     ->post('/market/ping', function () {
@@ -60,6 +67,9 @@ Route::withoutMiddleware(ValidateCsrfToken::class)
 // Бестиарий порциями (mobs.html без данных, всё подгружается отсюда); лимит — 60 запросов в минуту с IP
 Route::middleware('throttle:60,1')->get('/mobs', [MobController::class, 'index']);
 
+// Крафт порциями (craft.html без данных): вкладки по грейду, поиск, offset/limit
+Route::middleware('throttle:60,1')->get('/craft', [CraftController::class, 'index']);
+
 Route::middleware('throttle:60,1')->get('/mobs/search', function () {
     $q = request()->string('q')->trim()->lower()->toString();
 
@@ -78,4 +88,4 @@ Route::middleware('throttle:60,1')->get('/mobs/search', function () {
 });
 
 // Выдача N лучших предложений на странице рынка
-Route::get('market/offers', [MarketController::class, 'offers']);
+Route::middleware('throttle:60,1')->get('market/offers', [MarketController::class, 'offers']);
