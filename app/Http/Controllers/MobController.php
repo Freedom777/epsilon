@@ -2,8 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Asset;
-use App\Models\Item;
 use App\Models\Mob;
 use App\Models\MobDropIndex;
 use Illuminate\Http\JsonResponse;
@@ -13,30 +11,30 @@ use Illuminate\Http\Request;
  * Данные бестиария порциями: страница mobs.html не содержит данных, а подгружает их отсюда.
  *
  * GET /api/mobs
- *   page=1        номер страницы
- *   per_page=50   размер страницы (максимум 50)
+ *   offset=0      сколько записей пропустить (клиент передаёт число уже загруженных)
+ *   limit=30      размер порции (максимум 50; клиент подбирает под высоту экрана)
  *   q=текст       поиск по названию моба (от 4 символов)
  *   drop=ключ     только мобы с этим дропом (значение normalized из /api/mobs/search)
+ *
+ * Порядок стабильный (уровень, id), поэтому размер порции можно менять между запросами.
  */
 class MobController extends Controller
 {
-    private const PER_PAGE = 50;
+    private const MAX_LIMIT = 50;
     private const MIN_QUERY = 4;
 
     public function index(Request $request): JsonResponse
     {
-        $perPage = min(max((int) $request->query('per_page', self::PER_PAGE), 1), self::PER_PAGE);
-        $q       = mb_strtolower(trim((string) $request->query('q', '')));
-        $drop    = trim((string) $request->query('drop', ''));
+        $limit  = min(max((int) $request->query('limit', self::MAX_LIMIT), 1), self::MAX_LIMIT);
+        $offset = max((int) $request->query('offset', 0), 0);
+        $q      = mb_strtolower(trim((string) $request->query('q', '')));
+        $drop   = trim((string) $request->query('drop', ''));
 
-        $query = Mob::where('status', 'ok')
-            ->with(['locationRef.city', 'dropAssets', 'dropItems'])
-            ->orderBy('level')
-            ->orderBy('id');
+        $query = Mob::where('status', 'ok');
 
         if ($q !== '') {
             if (mb_strlen($q) < self::MIN_QUERY) {
-                return $this->response(collect(), 1, 1, 0);
+                return $this->response(collect(), $offset, 0);
             }
 
             $like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q);
@@ -47,14 +45,17 @@ class MobController extends Controller
             $query->whereIn('id', MobDropIndex::where('normalized', $drop)->select('mob_id'));
         }
 
-        $page = $query->paginate($perPage);
+        $total = (clone $query)->count();
 
-        return $this->response(
-            $page->getCollection()->map(fn (Mob $mob) => $this->present($mob)),
-            $page->currentPage(),
-            $page->lastPage(),
-            $page->total()
-        );
+        $mobs = $query
+            ->with(['locationRef.city', 'dropAssets', 'dropItems'])
+            ->orderBy('level')
+            ->orderBy('id')
+            ->offset($offset)
+            ->limit($limit)
+            ->get();
+
+        return $this->response($mobs->map(fn (Mob $mob) => $this->present($mob)), $offset, $total);
     }
 
     private function present(Mob $mob): array
@@ -77,14 +78,16 @@ class MobController extends Controller
         ];
     }
 
-    private function response($data, int $page, int $lastPage, int $total): JsonResponse
+    private function response($data, int $offset, int $total): JsonResponse
     {
+        $data = $data->values();
+
         return response()->json([
-            'data'      => $data->values(),
-            'page'      => $page,
-            'last_page' => $lastPage,
-            'total'     => $total,
-            'updated'   => Mob::where('status', 'ok')->max('updated_at'),
+            'data'     => $data,
+            'offset'   => $offset,
+            'total'    => $total,
+            'has_more' => $data->isNotEmpty() && $offset + $data->count() < $total,
+            'updated'  => Mob::where('status', 'ok')->max('updated_at'),
         ]);
     }
 }

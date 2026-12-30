@@ -88,6 +88,32 @@ class GenerateMobsHtml extends Command
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Бестиарий — Epsilion War</title>
     <link rel="stylesheet" href="/css/epsilon.css">
+    <style>
+        /* Шапка (меню, заголовок, поиск) неподвижна, прокручивается только область таблицы,
+           строка заголовков таблицы закреплена внутри неё. */
+        html, body { height: 100%; }
+        body {
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .site-nav, .page-header, .search-wrap { flex: 0 0 auto; }
+        #scroller {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: auto;
+            padding-bottom: 0;
+        }
+        #mobs-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            box-shadow: 0 1px 0 var(--border);
+        }
+    </style>
 </head>
 <body>
 
@@ -108,7 +134,7 @@ class GenerateMobsHtml extends Command
     <div id="search-dropdown"></div>
 </div>
 
-<div class="table-wrap">
+<div class="table-wrap" id="scroller">
     <table id="mobs-table">
         <thead>
             <tr>
@@ -124,7 +150,7 @@ class GenerateMobsHtml extends Command
     </table>
     <div id="no-results">Ничего не найдено</div>
     <div id="load-error" style="display:none;text-align:center;padding:16px"></div>
-    <div style="text-align:center;padding:16px">
+    <div id="sentinel" style="text-align:center;padding:16px">
         <button id="load-more" style="display:none" onclick="loadMore()">Показать ещё</button>
     </div>
 </div>
@@ -137,11 +163,30 @@ class GenerateMobsHtml extends Command
     const noResults  = document.getElementById('no-results');
     const loadError  = document.getElementById('load-error');
     const moreBtn    = document.getElementById('load-more');
+    const sentinel   = document.getElementById('sentinel');
+    const scroller   = document.getElementById('scroller');
+    const thead      = document.querySelector('#mobs-table thead');
+    const autoLoad   = 'IntersectionObserver' in window;
     const countEl    = document.getElementById('count');
     const updatedEl  = document.getElementById('updated');
 
     // Текущий запрос: q — поиск по названию моба, drop — ключ дропа (выбран из выпадающего списка)
-    const state = { q: '', drop: '', page: 1, lastPage: 1, seq: 0 };
+    // loaded — сколько записей уже в таблице (это и есть offset следующего запроса)
+    const state = { q: '', drop: '', loaded: 0, hasMore: false, seq: 0 };
+
+    // Размер порции подбирается под экран: (высота прокручиваемой области − высота заголовка таблицы) / высота строки + небольшой запас.
+    // Шапка страницы (меню, заголовок, поиск) уже вычтена: scroller занимает только оставшееся место.
+    // Высота строки до первой загрузки неизвестна (оценка), после — берётся из реальной строки.
+    // Сервер в любом случае отдаёт не больше 50 записей за раз.
+    const MIN_LIMIT = 20;
+    const MAX_LIMIT = 50;
+    let rowHeight = 56;
+
+    function pageSize() {
+        const area = Math.max(scroller.clientHeight - thead.offsetHeight, 0);
+        const rows = Math.ceil(area / rowHeight) + 5;
+        return Math.min(MAX_LIMIT, Math.max(MIN_LIMIT, rows));
+    }
     let searchTimer = null;
 
     function esc(str) {
@@ -181,23 +226,26 @@ class GenerateMobsHtml extends Command
             + '</tr>';
     }
 
-    function buildUrl(page) {
-        const p = new URLSearchParams({ page: page });
+    function buildUrl(offset, limit) {
+        const p = new URLSearchParams({ offset: offset, limit: limit });
         if (state.q) p.set('q', state.q);
         if (state.drop) p.set('drop', state.drop);
         return '/api/mobs?' + p.toString();
     }
 
-    // reset=true — новый запрос (таблица очищается), false — «Показать ещё» (добавляем строки)
+    // reset=true — новый запрос (таблица очищается, смещение 0), false — добавляем следующую порцию
     function load(reset) {
         // Последний запрос побеждает: ответы устаревших запросов игнорируем
         const seq = ++state.seq;
         loadError.style.display = 'none';
         moreBtn.disabled = true;
 
-        if (reset) state.page = 1;
+        const offset = reset ? 0 : state.loaded;
 
-        return fetch(buildUrl(state.page))
+        // Пока идёт новый запрос, подгрузка «хвоста» старого списка заблокирована (иначе она отменит этот запрос)
+        if (reset) state.hasMore = false;
+
+        return fetch(buildUrl(offset, pageSize()))
             .then(function (r) {
                 if (r.status === 429) throw new Error('Слишком много запросов, подождите минуту.');
                 if (!r.ok) throw new Error('Не удалось загрузить данные.');
@@ -208,18 +256,34 @@ class GenerateMobsHtml extends Command
                 if (reset) tbody.innerHTML = '';
                 tbody.insertAdjacentHTML('beforeend', d.data.map(renderRow).join(''));
 
-                state.lastPage = d.last_page;
+                state.loaded  = offset + d.data.length;
+                state.hasMore = d.has_more;
+
+                // уточняем высоту строки по реальной (для следующих порций)
+                const firstRow = tbody.querySelector('tr');
+                if (firstRow && firstRow.offsetHeight > 20) rowHeight = firstRow.offsetHeight;
+
                 countEl.textContent = d.total;
                 if (d.updated) updatedEl.textContent = d.updated.slice(0, 16).replace('T', ' ');
 
                 noResults.style.display = d.total === 0 ? 'block' : 'none';
-                moreBtn.style.display = state.page < state.lastPage ? 'inline-block' : 'none';
+                // Кнопка нужна только без автоподгрузки (при ошибке она появляется ниже как «Повторить»)
+                moreBtn.textContent = 'Показать ещё';
+                moreBtn.style.display = !autoLoad && state.hasMore ? 'inline-block' : 'none';
+
+                // Если низ списка всё ещё рядом с экраном, наблюдение сработает снова и подгрузит следующую страницу.
+                // При ошибке автоповтора нет (см. catch): иначе при лимите запросов была бы цепочка ошибок.
+                rewatch();
                 return d.total;
             })
             .catch(function (e) {
                 if (seq === state.seq) {
                     loadError.textContent = e.message;
                     loadError.style.display = 'block';
+                    if (!reset) {
+                        moreBtn.textContent = 'Повторить';
+                        moreBtn.style.display = 'inline-block';
+                    }
                 }
                 return null;
             })
@@ -228,12 +292,32 @@ class GenerateMobsHtml extends Command
             });
     }
 
+    let moreBusy = false;
+
     function loadMore() {
-        if (state.page >= state.lastPage) return;
-        state.page++;
-        load(false).then(function (total) {
-            if (total === null) state.page--; // не загрузилось — можно нажать ещё раз
+        if (moreBusy || !state.hasMore) return;
+        moreBusy = true;
+        moreBtn.style.display = 'none';
+
+        load(false).finally(function () {
+            moreBusy = false;
         });
+    }
+
+    let observer = null;
+
+    function rewatch() {
+        if (!observer) return;
+        observer.unobserve(sentinel);
+        observer.observe(sentinel);
+    }
+
+    if (autoLoad) {
+        // Запас 400px: следующая порция грузится, пока пользователь ещё дочитывает предыдущую
+        observer = new IntersectionObserver(function (entries) {
+            if (entries[0].isIntersecting) loadMore();
+        }, { root: scroller, rootMargin: '400px' });
+        observer.observe(sentinel);
     }
 
     input.addEventListener('input', function () {
