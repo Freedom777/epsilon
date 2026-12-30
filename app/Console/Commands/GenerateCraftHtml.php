@@ -8,112 +8,27 @@ use Illuminate\Console\Command;
 class GenerateCraftHtml extends Command
 {
     protected $signature = 'craft:generate';
-    protected $description = 'Генерирует статическую HTML-страницу с рецептами крафта';
-
-    private const TAB_CONFIG = [
-        'I'    => ['label' => 'Грейд I',   'icon' => '🟢'],
-        'II'   => ['label' => 'Грейд II',  'icon' => '🔵'],
-        'III'  => ['label' => 'Грейд III', 'icon' => '🟣'],
-        'III+' => ['label' => 'Грейд III+','icon' => '🟡'],
-        'IV'   => ['label' => 'Грейд IV',  'icon' => '🔴'],
-        'IV+'  => ['label' => 'Грейд IV+', 'icon' => '🟠'],
-    ];
+    protected $description = 'Пишет страницу крафта (craft.html — оболочка без данных, рецепты подгружаются через /api/craft)';
 
     public function handle(): int
     {
         $this->info('Генерация HTML крафта...');
 
-        $recipes = CraftRecipe::with(['item', 'asset', 'npcs.city', 'components.asset'])
-            ->get();
-
-        $html = $this->renderHtml($recipes);
-
         $path = public_path('craft.html');
-        file_put_contents($path, $html);
+        file_put_contents($path, $this->htmlTemplate());
 
-        $this->info("Готово: {$path} ({$recipes->count()} рецептов)");
+        $this->info('Готово: ' . $path . ' (рецептов в БД: ' . CraftRecipe::count() . ')');
 
         return self::SUCCESS;
     }
 
-    private function renderHtml($recipes): string
+    /**
+     * Оболочка без данных: вкладки, поиск и список рецептов работают через /api/craft.
+     * Nowdoc: переменные PHP не подставляются, JS пишется как есть.
+     */
+    private function htmlTemplate(): string
     {
-        // Группируем по грейду
-        $grouped = [];
-        foreach ($recipes as $recipe) {
-            $product = $recipe->item ?? $recipe->asset;
-            $grade   = $product?->grade ?? null;
-
-            if ($grade && isset(self::TAB_CONFIG[$grade])) {
-                $grouped[$grade][] = $recipe;
-            } else {
-                $grouped['I'][] = $recipe;
-            }
-        }
-
-        // Сортируем внутри каждой группы по названию
-        foreach ($grouped as &$group) {
-            usort($group, function ($a, $b) {
-                $nameA = ($a->item ?? $a->asset)?->normalized_title ?? '';
-                $nameB = ($b->item ?? $b->asset)?->normalized_title ?? '';
-                return strcmp($nameA, $nameB);
-            });
-        }
-        unset($group);
-
-        $availableTabs = array_keys($grouped);
-
-        // Первая доступная вкладка
-        $defaultTab = null;
-        foreach (self::TAB_CONFIG as $key => $_) {
-            if (in_array($key, $availableTabs)) {
-                $defaultTab = $key;
-                break;
-            }
-        }
-        $defaultTab ??= $availableTabs[0] ?? 'I';
-
-        // Табы
-        $tabsHtml = '';
-        foreach (self::TAB_CONFIG as $key => $config) {
-            if (!in_array($key, $availableTabs)) continue;
-
-            $count  = count($grouped[$key]);
-            $tabId  = 'tab-' . md5($key);
-            $tabsHtml .= "<button class=\"tab\" data-tab=\"{$tabId}\" onclick=\"switchTab('{$tabId}')\">"
-                . "{$config['icon']} {$config['label']}"
-                . " <span class=\"count\">{$count}</span>"
-                . "</button>";
-        }
-
-        // Таблицы
-        $tablesHtml = '';
-        foreach (self::TAB_CONFIG as $key => $config) {
-            if (!in_array($key, $availableTabs)) continue;
-
-            $tabId = 'tab-' . md5($key);
-            $rows  = '';
-
-            foreach ($grouped[$key] as $recipe) {
-                $rows .= $this->renderRecipeRow($recipe);
-            }
-
-            $tablesHtml .= "<div class=\"tab-content\" id=\"{$tabId}\">"
-                . "<div class=\"table-wrap\"><table class=\"craft-table\"><thead><tr>"
-                . "<th>{$config['icon']} Предмет</th>"
-                . "<th>🏛 Город</th>"
-                . "<th>⚒ NPC</th>"
-                . "<th>📊 Уровень</th>"
-                . "<th>🔋</th>"
-                . "<th>📦 Компоненты</th>"
-                . "</tr></thead>{$rows}</table></div>"
-                . "</div>";
-        }
-
-        $defaultTabId = 'tab-' . md5($defaultTab);
-        $generated    = now()->format('d.m.Y H:i');
-
-        return <<<HTML
+        return <<<'HTML'
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -122,6 +37,30 @@ class GenerateCraftHtml extends Command
     <title>Крафт — Epsilion War</title>
     <link rel="stylesheet" href="/css/epsilon.css">
     <style>
+        /* Шапка (меню, заголовок, поиск, вкладки) неподвижна, прокручивается только область таблицы,
+           строка заголовков таблицы закреплена внутри неё. */
+        html, body { height: 100%; }
+        body {
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .site-nav, .page-header, .search-wrap, .tabs { flex: 0 0 auto; }
+        #scroller {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: auto;
+            padding: 0 16px;
+        }
+        .craft-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 2;
+            box-shadow: 0 1px 0 var(--border);
+        }
         .craft-table td { vertical-align: top; }
         .craft-table tbody.recipe { border-top: 2px solid rgba(128, 128, 128, .35); }
     </style>
@@ -136,37 +75,263 @@ class GenerateCraftHtml extends Command
 
 <div class="page-header">
     <h1>🔨 Рецепты крафта</h1>
-    <div class="meta">Обновлено: {$generated}</div>
+    <div class="meta">Данные обновлены: <span id="updated">…</span> · во вкладке: <span id="count">…</span></div>
 </div>
 
 <div class="search-wrap">
-    <input type="text" id="craft-search" placeholder="Поиск по предмету или компоненту..." autocomplete="off">
+    <input type="text" id="search" placeholder="Поиск по предмету, NPC, городу или компоненту (от 3 символов)..." autocomplete="off">
     <button id="clear-search" onclick="clearSearch()">✕ Сбросить</button>
 </div>
 
-<div class="tabs">{$tabsHtml}</div>
+<div class="tabs" id="tabs"></div>
 
-{$tablesHtml}
-
-<div id="no-results">Ничего не найдено</div>
+<div id="scroller">
+    <table class="craft-table" id="craft-table">
+        <thead>
+            <tr>
+                <th id="th-item">Предмет</th>
+                <th>🏛 Город</th>
+                <th>⚒ NPC</th>
+                <th>📊 Уровень</th>
+                <th>🔋</th>
+                <th>📦 Компоненты</th>
+            </tr>
+        </thead>
+        <!-- <tbody class="recipe"> на каждый рецепт добавляется скриптом -->
+    </table>
+    <div id="no-results">Ничего не найдено</div>
+    <div id="load-error" style="display:none;text-align:center;padding:16px"></div>
+    <div id="sentinel" style="text-align:center;padding:16px">
+        <button id="load-more" style="display:none" onclick="loadMore()">Показать ещё</button>
+    </div>
+</div>
 
 <script>
-    function switchTab(tabId) {
-        document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
-        document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
-        document.getElementById(tabId).classList.add('active');
-        document.querySelector('[data-tab="' + tabId + '"]').classList.add('active');
-        localStorage.setItem('craft_tab', tabId);
-        updateNoResults();
+    const table      = document.getElementById('craft-table');
+    const input      = document.getElementById('search');
+    const clearBtn   = document.getElementById('clear-search');
+    const tabsEl     = document.getElementById('tabs');
+    const noResults  = document.getElementById('no-results');
+    const loadError  = document.getElementById('load-error');
+    const moreBtn    = document.getElementById('load-more');
+    const sentinel   = document.getElementById('sentinel');
+    const scroller   = document.getElementById('scroller');
+    const thead      = table.querySelector('thead');
+    const thItem     = document.getElementById('th-item');
+    const countEl    = document.getElementById('count');
+    const updatedEl  = document.getElementById('updated');
+    const autoLoad   = 'IntersectionObserver' in window;
+
+    function storeGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+    function storeSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+    // tab — ключ вкладки (грейд), q — поиск, loaded — сколько рецептов уже в таблице (= offset следующего запроса)
+    const state = { tab: storeGet('craft_tab'), q: '', loaded: 0, hasMore: false, seq: 0 };
+    let searchTimer = null;
+
+    // Размер порции подбирается под экран: (высота прокручиваемой области − высота заголовка таблицы) / высота рецепта + запас.
+    // Шапка страницы уже вычтена: scroller занимает только оставшееся место.
+    // Высота рецепта — средняя по уже загруженным (до первой загрузки — оценка). Сервер отдаёт не больше 50 за раз.
+    const MIN_LIMIT = 15;
+    const MAX_LIMIT = 50;
+    let recipeHeight = 70;
+
+    function pageSize() {
+        const area = Math.max(scroller.clientHeight - thead.offsetHeight, 0);
+        const rows = Math.ceil(area / recipeHeight) + 4;
+        return Math.min(MAX_LIMIT, Math.max(MIN_LIMIT, rows));
     }
 
-    // Поиск
-    const searchInput = document.getElementById('craft-search');
-    const clearBtn    = document.getElementById('clear-search');
-    const noResults   = document.getElementById('no-results');
-    let searchTimer   = null;
+    function esc(str) {
+        return String(str === null || str === undefined ? '' : str).replace(/[&<>"']/g, function (c) {
+            return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+        });
+    }
 
-    searchInput.addEventListener('input', function () {
+    const DASH = '<span class="text-muted">—</span>';
+
+    function renderRecipe(r) {
+        const q = state.q;
+        const npcs = r.npcs.length ? r.npcs : [null];
+        const span = npcs.length;
+
+        // компоненты (+ золото как отдельный пункт)
+        let compHtml = '';
+        const hasGold = r.gold !== null && r.gold !== undefined && r.gold > 0;
+        if (r.components.length || hasGold) {
+            let matchedInComponent = false;
+            let items = r.components.map(function (c) {
+                const hit = q && String(c.title || '').toLowerCase().includes(q);
+                if (hit) matchedInComponent = true;
+                return '<li' + (hit ? ' class="highlight"' : '') + '>' + esc(c.title || '—')
+                    + ' <span class="comp-qty">×' + esc(c.qty) + '</span></li>';
+            }).join('');
+            if (hasGold) {
+                items += '<li>💰 Золото <span class="comp-qty">×' + esc(r.gold) + '</span></li>';
+            }
+            const count = r.components.length + (hasGold ? 1 : 0);
+            // раскрываем список, если нашли по компоненту, а не по названию предмета
+            const open = matchedInComponent && !String(r.title || '').toLowerCase().includes(q) ? ' open' : '';
+            compHtml = '<details class="drop-details"' + open + '><summary>' + count + ' компонентов</summary>'
+                + '<ul class="comp-list">' + items + '</ul></details>';
+        }
+
+        const level  = r.level ? esc(r.level) : '—';
+        const energy = r.energy ? esc(r.energy) + ' 🔋' : '—';
+
+        let html = '<tbody class="recipe">';
+        npcs.forEach(function (n, i) {
+            html += '<tr>';
+            if (i === 0) {
+                html += '<td class="td-title" rowspan="' + span + '">' + esc(r.title || '—') + '</td>';
+            }
+            if (n) {
+                const mark = n.event ? ' <span title="Ивентовый NPC">🎠</span>' : '';
+                html += '<td class="td-city">' + (n.city ? esc(n.city) : DASH) + '</td>'
+                    + '<td class="td-npc">' + esc(n.title) + mark + '</td>';
+            } else {
+                html += '<td class="td-city">' + DASH + '</td><td class="td-npc">' + DASH + '</td>';
+            }
+            if (i === 0) {
+                html += '<td class="td-craft-level" rowspan="' + span + '">' + level + '</td>'
+                    + '<td class="td-energy" rowspan="' + span + '">' + energy + '</td>'
+                    + '<td class="td-components" rowspan="' + span + '">' + compHtml + '</td>';
+            }
+            html += '</tr>';
+        });
+        return html + '</tbody>';
+    }
+
+    function renderTabs(tabs) {
+        tabsEl.innerHTML = tabs.map(function (t) {
+            const active = t.key === state.tab ? ' active' : '';
+            const hasRes = state.q && t.matches > 0 ? ' tab-has-results' : '';
+            const n = state.q ? t.matches : t.total;
+            return '<button class="tab' + active + hasRes + '" data-tab="' + esc(t.key) + '">'
+                + esc(t.icon) + ' ' + esc(t.label) + ' <span class="count">' + n + '</span></button>';
+        }).join('');
+    }
+
+    tabsEl.addEventListener('click', function (e) {
+        const btn = e.target.closest('.tab');
+        if (!btn || btn.dataset.tab === state.tab) return;
+        state.tab = btn.dataset.tab;
+        storeSet('craft_tab', state.tab);
+        scroller.scrollTop = 0;
+        load(true);
+    });
+
+    function buildUrl(offset, limit) {
+        const p = new URLSearchParams({ offset: offset, limit: limit });
+        if (state.tab) p.set('tab', state.tab);
+        if (state.q) p.set('q', state.q);
+        return '/api/craft?' + p.toString();
+    }
+
+    function removeRecipes() {
+        table.querySelectorAll('tbody.recipe').forEach(function (el) { el.remove(); });
+    }
+
+    // reset=true — новый запрос (таблица очищается, смещение 0), false — добавляем следующую порцию
+    function load(reset) {
+        // Последний запрос побеждает: ответы устаревших запросов игнорируем
+        const seq = ++state.seq;
+        loadError.style.display = 'none';
+        moreBtn.disabled = true;
+
+        const offset = reset ? 0 : state.loaded;
+
+        // Пока идёт новый запрос, подгрузка «хвоста» старого списка заблокирована (иначе она отменит этот запрос)
+        if (reset) state.hasMore = false;
+
+        return fetch(buildUrl(offset, pageSize()))
+            .then(function (r) {
+                if (r.status === 429) throw new Error('Слишком много запросов, подождите минуту.');
+                if (!r.ok) throw new Error('Не удалось загрузить данные.');
+                return r.json();
+            })
+            .then(function (d) {
+                if (seq !== state.seq) return null;
+
+                // сервер мог выбрать другую вкладку (сохранённой уже нет или в ней пусто)
+                state.tab = d.tab;
+
+                if (reset) removeRecipes();
+                table.insertAdjacentHTML('beforeend', d.data.map(renderRecipe).join(''));
+
+                state.loaded  = offset + d.data.length;
+                state.hasMore = d.has_more;
+
+                // средняя высота рецепта по реальным данным (для следующих порций)
+                const recipes = table.querySelectorAll('tbody.recipe');
+                if (recipes.length) {
+                    let sum = 0;
+                    recipes.forEach(function (el) { sum += el.offsetHeight; });
+                    if (sum / recipes.length > 20) recipeHeight = sum / recipes.length;
+                }
+
+                renderTabs(d.tabs);
+                const cur = d.tabs.find(function (t) { return t.key === d.tab; });
+                thItem.textContent = (cur ? cur.icon + ' ' : '') + 'Предмет';
+
+                countEl.textContent = d.total;
+                if (d.updated) updatedEl.textContent = d.updated.slice(0, 16).replace('T', ' ');
+
+                noResults.style.display = d.total === 0 ? 'block' : 'none';
+                // Кнопка нужна только без автоподгрузки (при ошибке она появляется ниже как «Повторить»)
+                moreBtn.textContent = 'Показать ещё';
+                moreBtn.style.display = !autoLoad && state.hasMore ? 'inline-block' : 'none';
+
+                // Если низ списка всё ещё рядом с экраном, наблюдение сработает снова и подгрузит следующую порцию.
+                // При ошибке автоповтора нет (см. catch): иначе при лимите запросов была бы цепочка ошибок.
+                rewatch();
+                return d.total;
+            })
+            .catch(function (e) {
+                if (seq === state.seq) {
+                    loadError.textContent = e.message;
+                    loadError.style.display = 'block';
+                    if (!reset) {
+                        moreBtn.textContent = 'Повторить';
+                        moreBtn.style.display = 'inline-block';
+                    }
+                }
+                return null;
+            })
+            .finally(function () {
+                if (seq === state.seq) moreBtn.disabled = false;
+            });
+    }
+
+    let moreBusy = false;
+
+    function loadMore() {
+        if (moreBusy || !state.hasMore) return;
+        moreBusy = true;
+        moreBtn.style.display = 'none';
+
+        load(false).finally(function () {
+            moreBusy = false;
+        });
+    }
+
+    let observer = null;
+
+    function rewatch() {
+        if (!observer) return;
+        observer.unobserve(sentinel);
+        observer.observe(sentinel);
+    }
+
+    if (autoLoad) {
+        // Запас 400px: следующая порция грузится, пока пользователь ещё дочитывает предыдущую
+        observer = new IntersectionObserver(function (entries) {
+            if (entries[0].isIntersecting) loadMore();
+        }, { root: scroller, rootMargin: '400px' });
+        observer.observe(sentinel);
+    }
+
+    input.addEventListener('input', function () {
         const q = this.value.trim().toLowerCase();
         clearTimeout(searchTimer);
 
@@ -179,165 +344,28 @@ class GenerateCraftHtml extends Command
 
         if (q.length < 3) return;
 
-        searchTimer = setTimeout(() => filterRows(q), 200);
+        searchTimer = setTimeout(function () {
+            state.q = q;
+            scroller.scrollTop = 0;
+            load(true);
+        }, 250);
     });
 
-    function filterRows(q) {
-        let anyVisible = false;
-
-        document.querySelectorAll('.tab-content').forEach(tab => {
-            let tabHasVisible = false;
-
-            tab.querySelectorAll('tbody.recipe').forEach(row => {
-                const text = row.dataset.search || '';
-                const match = text.includes(q);
-                row.classList.toggle('hidden', !match);
-                row.style.display = match ? '' : 'none';
-
-                // Подсветка компонентов
-                row.querySelectorAll('.comp-list li').forEach(li => {
-                    const liText = li.textContent.toLowerCase();
-                    li.classList.toggle('highlight', liText.includes(q));
-                });
-
-                // Открываем details если нашли в компонентах
-                if (match) {
-                    tabHasVisible = true;
-                    const details = row.querySelector('.drop-details');
-                    if (details && text.includes(q) && !row.dataset.title.toLowerCase().includes(q)) {
-                        details.open = true;
-                    }
-                }
-            });
-
-            if (tabHasVisible) anyVisible = true;
-        });
-
-        // Подсветка табов с результатами
-        document.querySelectorAll('.tab').forEach(btn => {
-            const tabId = btn.dataset.tab;
-            const tab = document.getElementById(tabId);
-            if (!tab) return;
-            const hasVisible = tab.querySelector('tbody.recipe:not(.hidden)');
-            btn.classList.toggle('tab-has-results', !!hasVisible);
-        });
-
-        updateNoResults();
-    }
-
     function clearSearch() {
-        searchInput.value = '';
+        input.value = '';
         clearBtn.style.display = 'none';
-
-        document.querySelectorAll('tbody.recipe').forEach(row => {
-            row.classList.remove('hidden');
-            row.style.display = '';
-            row.querySelectorAll('.comp-list li').forEach(li => li.classList.remove('highlight'));
-        });
-        document.querySelectorAll('.tab').forEach(btn => btn.classList.remove('tab-has-results'));
-
-        updateNoResults();
+        clearTimeout(searchTimer);
+        state.q = '';
+        scroller.scrollTop = 0;
+        load(true);
     }
 
-    function updateNoResults() {
-        const activeTab = document.querySelector('.tab-content.active');
-        if (!activeTab) { noResults.style.display = 'none'; return; }
-        const visible = activeTab.querySelectorAll('tbody.recipe:not(.hidden)').length;
-        noResults.style.display = visible === 0 ? 'block' : 'none';
-    }
-
-    // Инициализация
-    const saved = localStorage.getItem('craft_tab');
-    const target = saved && document.getElementById(saved) ? saved : '{$defaultTabId}';
-    switchTab(target);
+    load(true);
     fetch('/api/craft/ping', { method: 'POST' });
 </script>
 
 </body>
 </html>
 HTML;
-    }
-
-    private function renderRecipeRow(CraftRecipe $recipe): string
-    {
-        $product = $recipe->item ?? $recipe->asset;
-        $title   = $this->e($product?->title ?? '—');
-
-        // Все NPC, которые крафтят этот рецепт: один рецепт = одна строка таблицы
-        $npcs   = $recipe->npcs->sortBy('normalized_title');
-        $dash   = '<span class="text-muted">—</span>';
-
-        // Каждый NPC — своя строка таблицы: город стоит напротив своего NPC
-        $npcRows = [];
-        foreach ($npcs as $n) {
-            $mark = $n->is_event ? ' <span title="Ивентовый NPC">🎠</span>' : '';
-            $npcRows[] = [
-                'npc'  => $this->e($n->title) . $mark,
-                'city' => $n->city?->title ? $this->e($n->city->title) : $dash,
-            ];
-        }
-        if ($npcRows === []) {
-            $npcRows[] = ['npc' => $dash, 'city' => $dash];
-        }
-        $span = count($npcRows);
-
-        $level   = $recipe->skillLabel() ? $this->e($recipe->skillLabel()) : '—';
-        $energy  = $recipe->energy_cost ? "{$recipe->energy_cost} 🔋" : '—';
-
-        // Компоненты
-        $compHtml = '';
-        if ($recipe->components->isNotEmpty() || $recipe->gold_cost) {
-            $items = '';
-            foreach ($recipe->components as $comp) {
-                $compName = $this->e($comp->asset?->title ?? '—');
-                $items   .= "<li>{$compName} <span class=\"comp-qty\">×{$comp->quantity}</span></li>";
-            }
-            if ($recipe->gold_cost) {
-                $items .= "<li>💰 Золото <span class=\"comp-qty\">×{$recipe->gold_cost}</span></li>";
-            }
-            $compCount = $recipe->components->count() + ($recipe->gold_cost ? 1 : 0);
-
-            $compHtml = <<<HTML
-                <details class="drop-details">
-                    <summary>{$compCount} компонентов</summary>
-                    <ul class="comp-list">{$items}</ul>
-                </details>
-HTML;
-        }
-
-        // data-search для JS-фильтра
-        $searchParts = [mb_strtolower($product?->title ?? '')];
-        foreach ($npcs as $n) {
-            $searchParts[] = mb_strtolower($n->title ?? '');
-            $searchParts[] = mb_strtolower($n->city?->title ?? '');
-        }
-        foreach ($recipe->components as $comp) {
-            $searchParts[] = mb_strtolower($comp->asset?->title ?? '');
-        }
-        $searchData = $this->e(implode(' ', $searchParts));
-        $titleData  = $this->e(mb_strtolower($product?->title ?? ''));
-
-        // Один рецепт = один <tbody>: первая строка несёт общие ячейки (rowspan), остальные — только город и NPC
-        $trs = '';
-        foreach ($npcRows as $i => $r) {
-            $trs .= '<tr>';
-            if ($i === 0) {
-                $trs .= "<td class=\"td-title\" rowspan=\"{$span}\">{$title}</td>";
-            }
-            $trs .= "<td class=\"td-city\">{$r['city']}</td><td class=\"td-npc\">{$r['npc']}</td>";
-            if ($i === 0) {
-                $trs .= "<td class=\"td-craft-level\" rowspan=\"{$span}\">{$level}</td>"
-                    . "<td class=\"td-energy\" rowspan=\"{$span}\">{$energy}</td>"
-                    . "<td class=\"td-components\" rowspan=\"{$span}\">{$compHtml}</td>";
-            }
-            $trs .= '</tr>';
-        }
-
-        return "<tbody class=\"recipe\" data-search=\"{$searchData}\" data-title=\"{$titleData}\">{$trs}</tbody>";
-    }
-
-    private function e(?string $str): string
-    {
-        return htmlspecialchars((string) $str, ENT_QUOTES, 'UTF-8');
     }
 }
