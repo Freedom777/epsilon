@@ -18,6 +18,14 @@ class MobDropIndex extends Model
         'normalized',
     ];
 
+    /**
+     * Ключ дропа (ресурс или экипировка): единый для индекса поиска и для API бестиария.
+     */
+    public static function keyFor(Asset|Item $drop): string
+    {
+        return $drop->normalized_title ?? mb_strtolower((string) $drop->title);
+    }
+
     public function mob(): BelongsTo
     {
         return $this->belongsTo(Mob::class);
