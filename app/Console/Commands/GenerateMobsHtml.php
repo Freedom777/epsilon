@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\MobController;
 use App\Models\Mob;
 use App\Models\MobDropIndex;
 use Illuminate\Console\Command;
@@ -11,13 +12,17 @@ class GenerateMobsHtml extends Command
     protected $signature = 'mobs:generate
                             {--skip-index : Пропустить пересборку индекса дропа}';
 
-    protected $description = 'Пересобирает индекс дропа и пишет страницу бестиария (mobs.html — оболочка без данных, мобы подгружаются через /api/mobs)';
+    protected $description = 'Пересобирает индекс дропа и кэш бестиария и пишет страницу (mobs.html — оболочка без данных, мобы подгружаются через /api/mobs)';
 
-    public function handle(): int
+    public function handle(MobController $controller): int
     {
         if (!$this->option('skip-index')) {
             $this->rebuildDropIndex();
         }
+
+        // Снимок данных для /api/mobs пересобирается всегда (старый заменяется), даже с --skip-index
+        $snapshot = $controller->refreshSnapshot();
+        $this->info(sprintf('Кэш бестиария обновлён: %d мобов.', count($snapshot['mobs'])));
 
         $this->info('Генерация HTML...');
 

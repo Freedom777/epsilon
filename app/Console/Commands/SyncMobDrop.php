@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\DropResolver;
+use App\Support\ApiCache;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -273,6 +274,11 @@ class SyncMobDrop extends Command
                     $this->line(sprintf('  %s  → %s', $line, implode(' | ', $titles)));
                 }
             }
+        }
+
+        if (!$dry) {
+            // дроп изменился: снимок бестиария устарел (индекс поиска пересобирает mobs:generate)
+            ApiCache::forgetMobs();
         }
 
         $this->info($dry ? 'dry-run: БД не изменена.' : 'Готово!');

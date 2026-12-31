@@ -2,17 +2,22 @@
 
 namespace App\Console\Commands;
 
+use App\Http\Controllers\CraftController;
 use App\Models\CraftRecipe;
 use Illuminate\Console\Command;
 
 class GenerateCraftHtml extends Command
 {
     protected $signature = 'craft:generate';
-    protected $description = 'Пишет страницу крафта (craft.html — оболочка без данных, рецепты подгружаются через /api/craft)';
+    protected $description = 'Пересобирает кэш рецептов и пишет страницу крафта (craft.html — оболочка без данных, рецепты подгружаются через /api/craft)';
 
-    public function handle(): int
+    public function handle(CraftController $controller): int
     {
         $this->info('Генерация HTML крафта...');
+
+        // Снимок данных для /api/craft пересобирается (старый заменяется)
+        $snapshot = $controller->refreshSnapshot();
+        $this->info(sprintf('Кэш рецептов обновлён: %d.', count($snapshot['recipes'])));
 
         $path = public_path('craft.html');
         file_put_contents($path, $this->htmlTemplate());

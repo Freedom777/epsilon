@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\CraftBlockParser;
 use App\Services\DropResolver;
+use App\Support\ApiCache;
 use App\Support\Normalizer;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -325,6 +326,9 @@ class SyncCraftRecipes extends Command
                 }
             }
         });
+
+        // рецепты изменились: снимок для /api/craft устарел (пересоберётся при ближайшем запросе или craft:generate)
+        ApiCache::forgetCraft();
 
         $this->info(sprintf('Готово: добавлено %d, удалено %d.', count($toAdd), count($deleteIds)));
 

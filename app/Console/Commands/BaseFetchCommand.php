@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Enums\MainStatusEnum;
 use App\Services\TelegramFetcher;
+use App\Support\ApiCache;
 use App\Support\Normalizer;
 use danog\MadelineProto\API;
 use Illuminate\Console\Command;
@@ -176,9 +177,16 @@ abstract class BaseFetchCommand extends Command
             return self::FAILURE;
         }
 
-        return $opts['processOnly']
+        $result = $opts['processOnly']
             ? $this->runProcess($opts)
             : $this->runDownload($opts);
+
+        // Названия, дроп и компоненты в снимках бестиария и крафта могли измениться: сбрасываем (dry-run данных не меняет)
+        if (!($opts['processOnly'] && $opts['dryRun'])) {
+            ApiCache::forgetAll();
+        }
+
+        return $result;
     }
 
     // =========================================================================

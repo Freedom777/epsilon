@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CraftRecipe;
-use Illuminate\Database\Eloquent\Builder;
+use App\Support\ApiCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -16,6 +16,8 @@ use Illuminate\Http\Request;
  *   offset=0      сколько записей пропустить
  *   limit=30      размер порции (максимум 50)
  *
+ * Полный снимок всех рецептов лежит в кэше (ApiCache::CRAFT), запрос только фильтрует и режет его,
+ * в БД не ходит. Снимок сбрасывают и пересобирают команды, меняющие данные (craft:sync, craft:generate и др.).
  * Порядок стабильный (название, id), размер порции можно менять между запросами.
  * В ответе есть список вкладок со счётчиками: total — всего, matches — совпавших с q.
  */
@@ -33,9 +35,6 @@ class CraftController extends Controller
         'IV+'  => ['label' => 'Грейд IV+',  'icon' => '🟠'],
     ];
 
-    /** Грейд результата крафта (предмет, иначе ресурс). */
-    private const GRADE_SQL = 'COALESCE(pi.grade, pa.grade)';
-
     public function index(Request $request): JsonResponse
     {
         $limit  = min(max($request->integer('limit', self::MAX_LIMIT), 1), self::MAX_LIMIT);
@@ -46,8 +45,15 @@ class CraftController extends Controller
             $q = ''; // короткий запрос игнорируем, как раньше в JS
         }
 
-        $totals  = $this->tabCounts('');
-        $matches = $q === '' ? $totals : $this->tabCounts($q);
+        $snapshot = ApiCache::remember(ApiCache::CRAFT, fn () => $this->build());
+        $all      = $snapshot['recipes'];
+
+        $matched = $q === ''
+            ? $all
+            : array_values(array_filter($all, fn (array $r) => str_contains($r['_s'], $q)));
+
+        $totals  = $this->countByTab($all);
+        $matches = $q === '' ? $totals : $this->countByTab($matched);
 
         $tabs = [];
         foreach (self::TAB_CONFIG as $key => $cfg) {
@@ -65,83 +71,95 @@ class CraftController extends Controller
 
         $tab = $this->resolveTab((string) $request->query('tab', ''), $tabs);
 
-        $filtered = $this->filtered($q);
-        $this->applyTab($filtered, $tab);
-
-        $total = (clone $filtered)->count();
-
-        $recipes = $filtered
-            ->select('craft_recipes.*')
-            ->selectRaw("COALESCE(pi.normalized_title, pa.normalized_title, '') as product_sort")
-            ->with(['item', 'asset', 'npcs.city', 'components.asset'])
-            ->orderBy('product_sort')
-            ->orderBy('craft_recipes.id')
-            ->offset($offset)
-            ->limit($limit)
-            ->get();
+        $list  = array_values(array_filter($matched, fn (array $r) => $r['_tab'] === $tab));
+        $total = count($list);
+        $slice = array_slice($list, $offset, $limit);
 
         return response()->json([
-            'data'     => $recipes->map(fn (CraftRecipe $r) => $this->present($r))->values(),
+            'data'     => array_map(fn (array $r) => $this->publicFields($r), $slice),
             'tab'      => $tab,
             'tabs'     => $tabs,
             'offset'   => $offset,
             'total'    => $total,
-            'has_more' => $recipes->isNotEmpty() && $offset + $recipes->count() < $total,
-            'updated'  => CraftRecipe::max('updated_at'),
+            'has_more' => $slice !== [] && $offset + count($slice) < $total,
+            'updated'  => $snapshot['updated'],
         ]);
+    }
+
+    /** Пересобрать снимок и положить в кэш (вызывает craft:generate). */
+    public function refreshSnapshot(): array
+    {
+        return ApiCache::put(ApiCache::CRAFT, $this->build());
     }
 
     // =========================================================================
 
-    /** Запрос с присоединённым результатом крафта (pi — предмет, pa — ресурс) и поиском. */
-    private function filtered(string $q): Builder
+    /**
+     * Полный снимок: все рецепты, отсортированные по названию результата, и служебные поля для фильтра
+     * (_tab — вкладка, _sort — ключ сортировки, _s — строка поиска в нижнем регистре). Клиенту они не отдаются.
+     */
+    private function build(): array
     {
-        $query = CraftRecipe::query()
-            ->leftJoin('items as pi', 'pi.id', '=', 'craft_recipes.item_id')
-            ->leftJoin('assets as pa', 'pa.id', '=', 'craft_recipes.asset_id');
+        $recipes = CraftRecipe::with(['item', 'asset', 'npcs.city', 'components.asset'])->get();
 
-        if ($q === '') {
-            return $query;
-        }
+        $rows = $recipes->map(fn (CraftRecipe $r) => $this->present($r))->all();
 
-        $like  = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
-        $title = fn (Builder $w) => $w->whereRaw('LOWER(title) LIKE ?', [$like]);
+        usort($rows, fn (array $a, array $b) => strcmp($a['_sort'], $b['_sort']) ?: $a['id'] <=> $b['id']);
 
-        return $query->where(function (Builder $w) use ($like, $title) {
-            $w->whereRaw('LOWER(pi.title) LIKE ?', [$like])
-                ->orWhereRaw('LOWER(pa.title) LIKE ?', [$like])
-                ->orWhereHas('npcs', fn (Builder $n) => $n
-                    ->whereRaw('LOWER(title) LIKE ?', [$like])
-                    ->orWhereHas('city', $title))
-                ->orWhereHas('components.asset', $title);
-        });
+        return [
+            'recipes' => $rows,
+            'updated' => $recipes->max('updated_at')?->format('Y-m-d H:i:s'),
+        ];
     }
 
-    private function applyTab(Builder $query, string $tab): void
+    private function present(CraftRecipe $recipe): array
     {
-        $grade = self::GRADE_SQL;
+        $product = $recipe->item ?? $recipe->asset;
 
-        if ($tab === 'I') {
-            // без грейда (или неизвестный) показываем на вкладке I, как раньше
-            $query->where(fn (Builder $w) => $w->whereRaw("{$grade} = 'I'")->orWhereRaw("{$grade} IS NULL"));
-            return;
+        // без грейда (или неизвестный) показываем на вкладке I, как раньше
+        $grade = (string) $product?->grade;
+        $tab   = isset(self::TAB_CONFIG[$grade]) ? $grade : 'I';
+
+        $npcs = $recipe->npcs->sortBy('normalized_title')->values()->map(fn ($n) => [
+            'title' => $n->title,
+            'city'  => $n->city?->title,
+            'event' => (bool) $n->is_event,
+        ])->all();
+
+        $components = $recipe->components->map(fn ($c) => [
+            'title' => $c->asset?->title,
+            'qty'   => $c->quantity,
+        ])->values()->all();
+
+        $search = [$product?->title];
+        foreach ($npcs as $n) {
+            $search[] = $n['title'];
+            $search[] = $n['city'];
+        }
+        foreach ($components as $c) {
+            $search[] = $c['title'];
         }
 
-        $query->whereRaw("{$grade} = ?", [$tab]);
+        return [
+            'id'         => $recipe->id,
+            'title'      => $product?->title,
+            'level'      => $recipe->skillLabel(),
+            'energy'     => $recipe->energy_cost,
+            'gold'       => $recipe->gold_cost,
+            'npcs'       => $npcs,
+            'components' => $components,
+            '_tab'       => $tab,
+            '_sort'      => (string) ($product?->normalized_title ?? ''),
+            '_s'         => mb_strtolower(implode(' ', array_filter($search, fn ($s) => $s !== null && $s !== ''))),
+        ];
     }
 
-    /** @return array<string,int> вкладка => число рецептов (с учётом поиска q) */
-    private function tabCounts(string $q): array
+    /** @return array<string,int> вкладка => число рецептов */
+    private function countByTab(array $rows): array
     {
-        $rows = $this->filtered($q)
-            ->selectRaw(self::GRADE_SQL . ' as g, COUNT(*) as c')
-            ->groupBy('g')
-            ->pluck('c', 'g');
-
         $counts = [];
-        foreach ($rows as $grade => $count) {
-            $key = isset(self::TAB_CONFIG[$grade]) ? $grade : 'I';
-            $counts[$key] = ($counts[$key] ?? 0) + (int) $count;
+        foreach ($rows as $r) {
+            $counts[$r['_tab']] = ($counts[$r['_tab']] ?? 0) + 1;
         }
 
         return $counts;
@@ -158,25 +176,10 @@ class CraftController extends Controller
         return $keys[0] ?? 'I';
     }
 
-    private function present(CraftRecipe $recipe): array
+    private function publicFields(array $recipe): array
     {
-        $product = $recipe->item ?? $recipe->asset;
+        unset($recipe['_tab'], $recipe['_sort'], $recipe['_s']);
 
-        return [
-            'id'         => $recipe->id,
-            'title'      => $product?->title,
-            'level'      => $recipe->skillLabel(),
-            'energy'     => $recipe->energy_cost,
-            'gold'       => $recipe->gold_cost,
-            'npcs'       => $recipe->npcs->sortBy('normalized_title')->values()->map(fn ($n) => [
-                'title' => $n->title,
-                'city'  => $n->city?->title,
-                'event' => (bool) $n->is_event,
-            ]),
-            'components' => $recipe->components->map(fn ($c) => [
-                'title' => $c->asset?->title,
-                'qty'   => $c->quantity,
-            ])->values(),
-        ];
+        return $recipe;
     }
 }
